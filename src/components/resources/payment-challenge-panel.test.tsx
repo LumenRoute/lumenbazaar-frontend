@@ -8,6 +8,8 @@ import { apiClient } from "@/services/api/client";
 import * as authorization from "@/services/x402/authorization";
 import * as challenge from "@/services/x402/challenge";
 import type { ValidatedPaymentChallenge } from "@/services/x402/challenge";
+import { paidFlowCoordinator } from "@/services/x402/paid-flow";
+import * as wallets from "@/services/wallets";
 
 import { PaymentChallengePanel } from "./payment-challenge-panel";
 
@@ -207,9 +209,7 @@ describe("PaymentChallengePanel", () => {
     expect(firstFetch).toHaveBeenCalledTimes(2);
   });
 
-  it(
-    "displays the reviewed challenge fields, expiry, and identifier without signed material",
-    async () => {
+  it("displays the reviewed challenge fields, expiry, and identifier without signed material", async () => {
     vi.spyOn(apiClient, "getSupported").mockResolvedValue(demoSupportedPaymentSchemes);
     vi.spyOn(challenge, "requestPaymentChallenge").mockResolvedValue(
       secretLadenValidatedChallenge()
@@ -269,9 +269,7 @@ describe("PaymentChallengePanel", () => {
     fireEvent.click(screen.getByRole("button", { name: "Copy support summary" }));
     expect(writeText).not.toHaveBeenCalled();
 
-    fireEvent.click(
-      screen.getByRole("button", { name: "Confirm copy support summary" })
-    );
+    fireEvent.click(screen.getByRole("button", { name: "Confirm copy support summary" }));
     await waitFor(() => expect(writeText).toHaveBeenCalledTimes(1));
 
     const summary = writeText.mock.calls[0]?.[0] as string;
@@ -282,31 +280,88 @@ describe("PaymentChallengePanel", () => {
     const { paymentAnnouncementManager } = await import("@/services/payments");
     paymentAnnouncementManager.reset();
 
-    const firstAnnouncement = paymentAnnouncementManager.announce("Payment lifecycle state: Pending verification");
+    const firstAnnouncement = paymentAnnouncementManager.announce(
+      "Payment lifecycle state: Pending verification"
+    );
     expect(firstAnnouncement).toBe("Payment lifecycle state: Pending verification");
 
     // Duplicate announcement should be filtered out (return null)
-    const duplicateAnnouncement = paymentAnnouncementManager.announce("Payment lifecycle state: Pending verification");
+    const duplicateAnnouncement = paymentAnnouncementManager.announce(
+      "Payment lifecycle state: Pending verification"
+    );
     expect(duplicateAnnouncement).toBeNull();
 
     // Subsequent distinct state transition should be announced
-    const nextAnnouncement = paymentAnnouncementManager.announce("Payment lifecycle state: Confirmed");
+    const nextAnnouncement = paymentAnnouncementManager.announce(
+      "Payment lifecycle state: Confirmed"
+    );
     expect(nextAnnouncement).toBe("Payment lifecycle state: Confirmed");
 
     // Assertive error announcements should also deduplicate
-    const firstError = paymentAnnouncementManager.announce("CHALLENGE_EXPIRED: The challenge expired.", "assertive");
+    const firstError = paymentAnnouncementManager.announce(
+      "CHALLENGE_EXPIRED: The challenge expired.",
+      "assertive"
+    );
     expect(firstError).toBe("CHALLENGE_EXPIRED: The challenge expired.");
 
-    const duplicateError = paymentAnnouncementManager.announce("CHALLENGE_EXPIRED: The challenge expired.", "assertive");
+    const duplicateError = paymentAnnouncementManager.announce(
+      "CHALLENGE_EXPIRED: The challenge expired.",
+      "assertive"
+    );
     expect(duplicateError).toBeNull();
   });
-    expect(summary).toContain("Network: stellar:testnet");
-    expect(summary).toContain("Atomic amount: 500000");
-    expect(summary).toContain(`Pay-to address: ${requirement.payTo}`);
-    expect(summary).toContain("Challenge identifier: fp-detail");
-    expect(summary).toContain("Expiry (UTC): 1970-01-01T00:01:01.000Z");
-    expect(summary).not.toContain("sessionToken");
-    expect(summary).not.toContain("sk-abcdef");
-    expect(summary).not.toContain("payment-signature");
+
+  it("drops transient signing state on browser history navigation", async () => {
+    vi.spyOn(apiClient, "getSupported").mockResolvedValue(demoSupportedPaymentSchemes);
+    vi.spyOn(challenge, "requestPaymentChallenge").mockResolvedValue(
+      secretLadenValidatedChallenge()
+    );
+    vi.spyOn(paidFlowCoordinator, "recover").mockResolvedValue(undefined);
+
+    render(<PaymentChallengePanel resource={resource} source="api" />);
+    fireEvent.click(screen.getByRole("button", { name: "Request terms" }));
+    await screen.findByText("Validated x402 v2 exact");
+
+    window.dispatchEvent(new Event("popstate"));
+
+    await waitFor(() => {
+      expect(screen.queryByText("Validated x402 v2 exact")).not.toBeInTheDocument();
+    });
+    expect(screen.getByRole("button", { name: "Request terms" })).toBeInTheDocument();
+  });
+
+  it("reopens a finalized receipt read-only without payment actions", async () => {
+    vi.spyOn(apiClient, "getSupported").mockResolvedValue(demoSupportedPaymentSchemes);
+    vi.spyOn(wallets, "readActiveWalletAccount").mockResolvedValue(requirement.payTo);
+    vi.spyOn(paidFlowCoordinator, "recover").mockResolvedValue({
+      accountBinding: {
+        activeAccount: requirement.payTo,
+        initiatingAccount: requirement.payTo,
+        status: "matches"
+      },
+      message: "Payment settled with a durable receipt.",
+      receipt: {
+        amount: "50",
+        assetCode: resource.assetCode,
+        createdAt: "2026-10-07T17:00:00.000Z",
+        id: "receipt_readonly",
+        ledger: 123,
+        network: resource.network,
+        paymentAttemptId: "attempt_readonly",
+        resourceId: resource.id,
+        sellerId: resource.sellerId,
+        status: "finalized",
+        transactionHash: "b".repeat(64)
+      },
+      state: "confirmed",
+      transactionHash: "b".repeat(64)
+    });
+
+    render(<PaymentChallengePanel resource={resource} source="api" />);
+
+    expect(await screen.findByText("Payment settled with a durable receipt.")).toBeInTheDocument();
+    expect(screen.getByText(/read-only/)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Authorize payment" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Submit paid request" })).not.toBeInTheDocument();
   });
 });

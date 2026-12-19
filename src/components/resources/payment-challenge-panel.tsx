@@ -63,7 +63,9 @@ export function PaymentChallengePanel({ resource, source }: PaymentChallengePane
   const fingerprint = useRef<string | undefined>(undefined);
   const errorId = useId();
   const flowStateId = useId();
-  const paymentLocked = outcome?.state === "pending" || outcome?.state === "indeterminate";
+  // Any recorded outcome, including a finalized receipt, reopens read-only.
+  // New authorization, retry, and settlement actions stay blocked.
+  const paymentLocked = outcome !== undefined;
   const secondsRemaining =
     challenge === undefined ? undefined : challengeSecondsRemaining(challenge, clock);
   const isExpired = secondsRemaining !== undefined && secondsRemaining === 0;
@@ -129,13 +131,16 @@ export function PaymentChallengePanel({ resource, source }: PaymentChallengePane
       fingerprint.current = next.fingerprint;
       setChallenge(next);
       setClock(Date.now());
-      const msg = paymentAnnouncementManager.announce("Payment challenge terms loaded successfully.");
+      const msg = paymentAnnouncementManager.announce(
+        "Payment challenge terms loaded successfully."
+      );
       if (msg) setPoliteAnnouncement(msg);
     } catch (caught) {
       setChallenge(undefined);
-      const errMessage = caught instanceof ChallengeError
+      const errMessage =
+        caught instanceof ChallengeError
           ? `${caught.code}: ${caught.message}`
-        : "CHALLENGE_REQUEST_FAILED: The payment terms could not be verified.";
+          : "CHALLENGE_REQUEST_FAILED: The payment terms could not be verified.";
       setError(errMessage);
       const alertMsg = paymentAnnouncementManager.announce(errMessage, "assertive");
       if (alertMsg) setAssertiveAnnouncement(alertMsg);
@@ -145,7 +150,7 @@ export function PaymentChallengePanel({ resource, source }: PaymentChallengePane
   }
 
   async function authorize() {
-    if (challenge === undefined || paymentLocked) return;
+    if (challenge === undefined || paymentLocked || isSigning || isPaying) return;
     // Prevent expired challenges from reaching wallet signing.
     if (isChallengeExpired(challenge)) {
       setError(
@@ -181,9 +186,10 @@ export function PaymentChallengePanel({ resource, source }: PaymentChallengePane
       setPreflightError(undefined);
       setAuthorization(await authorizePaymentChallenge(challenge));
     } catch (caught) {
-      const errMessage = caught instanceof AuthorizationError
+      const errMessage =
+        caught instanceof AuthorizationError
           ? `${caught.code}: ${caught.message}`
-        : "AUTHORIZATION_FAILED: The wallet authorization could not be created.";
+          : "AUTHORIZATION_FAILED: The wallet authorization could not be created.";
       setError(errMessage);
       const alertMsg = paymentAnnouncementManager.announce(errMessage, "assertive");
       if (alertMsg) setAssertiveAnnouncement(alertMsg);
@@ -193,7 +199,15 @@ export function PaymentChallengePanel({ resource, source }: PaymentChallengePane
   }
 
   async function submitPaidRequest() {
-    if (challenge === undefined || authorization === undefined || paymentLocked) return;
+    if (
+      challenge === undefined ||
+      authorization === undefined ||
+      paymentLocked ||
+      isPaying ||
+      isSigning
+    ) {
+      return;
+    }
     setError(undefined);
     setIsPaying(true);
     const controller = new AbortController();
@@ -208,7 +222,9 @@ export function PaymentChallengePanel({ resource, source }: PaymentChallengePane
       });
       setOutcome(result);
       setFlowState(result.state);
-      const stateMsg = paymentAnnouncementManager.announce(`Payment state updated: ${paidFlowStateLabels[result.state]}`);
+      const stateMsg = paymentAnnouncementManager.announce(
+        `Payment state updated: ${paidFlowStateLabels[result.state]}`
+      );
       if (stateMsg) setPoliteAnnouncement(stateMsg);
     } catch {
       const failMsg = "The paid request ended without a definitive outcome.";
@@ -268,9 +284,55 @@ export function PaymentChallengePanel({ resource, source }: PaymentChallengePane
     window.setTimeout(() => setSummaryCopied(false), 2_000);
   }
 
+  // Browser back/forward must never restore an actionable stale step or
+  // duplicate a payment. Drop transient signing state and restore only
+  // read-safe evidence from the recovery coordinator.
+  useEffect(() => {
+    if (source !== "api") return;
+    const controller = new AbortController();
+
+    function handleHistoryNavigation() {
+      activeRequest.current?.abort();
+      fingerprint.current = undefined;
+      setChallenge(undefined);
+      setAuthorization(undefined);
+      setError(undefined);
+      setPreflightError(undefined);
+      setIsSigning(false);
+      setIsPaying(false);
+      setIsCheckingFinality(false);
+      setFlowState(undefined);
+      setOutcome(undefined);
+      void readActiveWalletAccount()
+        .then((account) =>
+          paidFlowCoordinator.recover({
+            account,
+            expectedNetwork: resource.network,
+            resourceId: resource.id,
+            signal: controller.signal
+          })
+        )
+        .then((recovered) => {
+          if (recovered === undefined || controller.signal.aborted) return;
+          setOutcome(recovered);
+          setFlowState(recovered.state);
+        });
+    }
+
+    window.addEventListener("popstate", handleHistoryNavigation);
+    window.addEventListener("pageshow", handleHistoryNavigation);
+    return () => {
+      controller.abort();
+      window.removeEventListener("popstate", handleHistoryNavigation);
+      window.removeEventListener("pageshow", handleHistoryNavigation);
+    };
+  }, [resource.id, resource.network, source]);
+
   useEffect(() => {
     if (flowState) {
-      const text = paymentAnnouncementManager.announce(`Payment lifecycle state: ${paidFlowStateLabels[flowState]}`);
+      const text = paymentAnnouncementManager.announce(
+        `Payment lifecycle state: ${paidFlowStateLabels[flowState]}`
+      );
       if (text) setPoliteAnnouncement(text);
     }
   }, [flowState]);
@@ -450,9 +512,14 @@ export function PaymentChallengePanel({ resource, source }: PaymentChallengePane
                   ) : null}
                 </div>
               )}
-              {authorization === undefined ? (
+              {paymentLocked ? (
+                <span className="text-sm text-slate-600">
+                  This payment receipt is read-only. Refresh the page or open a new flow to pay
+                  again.
+                </span>
+              ) : authorization === undefined ? (
                 <Button
-                  disabled={isSigning || isExpired}
+                  disabled={isSigning || isExpired || paymentLocked}
                   onClick={() => void authorize()}
                   type="button"
                   aria-describedby={isExpired ? errorId : undefined}
@@ -462,7 +529,7 @@ export function PaymentChallengePanel({ resource, source }: PaymentChallengePane
                 </Button>
               ) : (
                 <Button
-                  disabled={isPaying || outcome !== undefined}
+                  disabled={isPaying || isSigning || paymentLocked}
                   onClick={() => void submitPaidRequest()}
                   type="button"
                   aria-busy={isPaying}
@@ -496,6 +563,11 @@ export function PaymentChallengePanel({ resource, source }: PaymentChallengePane
             </span>
             . New payment actions are blocked while a different account is active; receipt recovery
             stays read-only until you switch back to the initiating account.
+          </div>
+        ) : null}
+        {outcome?.state === "confirmed" && challenge === undefined ? (
+          <div className="mt-4 rounded-md border border-slate-200 bg-slate-50 p-3 text-sm text-slate-700">
+            This payment receipt is read-only. Refresh the page or open a new flow to pay again.
           </div>
         ) : null}
         {outcome?.state === "pending" ? (

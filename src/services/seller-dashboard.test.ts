@@ -1,7 +1,11 @@
 import { describe, expect, it } from "vitest";
 
 import type { PaymentActivity } from "./payments";
-import { loadSellerDashboard, summarizeSellerEarnings } from "./seller-dashboard";
+import {
+  createOptimisticSellerMutations,
+  loadSellerDashboard,
+  summarizeSellerEarnings
+} from "./seller-dashboard";
 
 describe("seller dashboard", () => {
   it("summarizes seller identity, resources, and recent payments", () => {
@@ -114,5 +118,86 @@ describe("seller earnings summary", () => {
       to: null,
       unavailable: false
     });
+  });
+});
+
+describe("optimistic seller mutation rollback", () => {
+  type State = { status: string; title: string };
+  const initial: State = { status: "draft", title: "Old" };
+
+  it("rolls back deterministic validation rejection", async () => {
+    const store = createOptimisticSellerMutations(initial);
+    const result = await store.run({
+      actionId: "publish",
+      optimisticState: { status: "published", title: "Old" },
+      mutate: async () => {
+        throw Object.assign(new Error("Invalid resource"), { code: "VALIDATION", status: 422 });
+      },
+      refetch: async () => ({ status: "refetched", title: "Old" })
+    });
+
+    expect(result.status).toBe("rolled_back");
+    expect(store.getState()).toEqual(initial);
+    expect(result.error).toMatchObject({ actionId: "publish", code: "VALIDATION" });
+  });
+
+  it("refetches on network failure", async () => {
+    const store = createOptimisticSellerMutations(initial);
+    const result = await store.run({
+      actionId: "disable",
+      optimisticState: { status: "disabled", title: "Old" },
+      mutate: async () => {
+        throw new Error("Network down");
+      },
+      refetch: async () => ({ status: "draft", title: "Server" })
+    });
+
+    expect(result.status).toBe("refetched");
+    expect(store.getState()).toEqual({ status: "draft", title: "Server" });
+    expect(result.error?.actionId).toBe("disable");
+  });
+
+  it("refetches stale version conflicts", async () => {
+    const store = createOptimisticSellerMutations(initial);
+    const result = await store.run({
+      actionId: "edit",
+      optimisticState: { status: "draft", title: "New" },
+      mutate: async () => {
+        throw Object.assign(new Error("Version conflict"), { status: 409 });
+      },
+      refetch: async () => ({ status: "draft", title: "Latest server title" })
+    });
+
+    expect(result.status).toBe("refetched");
+    expect(store.getState().title).toBe("Latest server title");
+  });
+
+  it("does not restore an older unrelated state after a concurrent mutation", async () => {
+    const store = createOptimisticSellerMutations(initial);
+    let rejectFirst: (error: unknown) => void = () => undefined;
+    const first = store.run({
+      actionId: "edit",
+      optimisticState: { status: "draft", title: "First" },
+      mutate: () =>
+        new Promise((_, reject) => {
+          rejectFirst = reject;
+        }),
+      refetch: async () => ({ status: "disabled", title: "Server authoritative" })
+    });
+
+    const second = await store.run({
+      actionId: "publish",
+      optimisticState: { status: "published", title: "Second" },
+      mutate: async () => ({ status: "published", title: "Second" }),
+      refetch: async () => ({ status: "published", title: "Server authoritative" })
+    });
+    expect(second.status).toBe("success");
+
+    rejectFirst(Object.assign(new Error("Validation rejected"), { status: 422 }));
+    const firstResult = await first;
+
+    expect(firstResult.status).toBe("refetched");
+    expect(store.getState()).toEqual({ status: "disabled", title: "Server authoritative" });
+    expect(firstResult.error?.actionId).toBe("edit");
   });
 });
