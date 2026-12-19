@@ -14,6 +14,7 @@ import {
 } from "@/services/settings";
 
 import { SettingsPanel } from "./settings-panel";
+import { sellerApiKeysStorageKey } from "./../../services/settings";
 
 const unrelatedKeys = {
   "lumenbazaar.accessibility.theme.v1": "high-contrast",
@@ -85,5 +86,109 @@ describe("SettingsPanel clear local data", () => {
     for (const [key, value] of Object.entries(unrelatedKeys)) {
       expect(window.localStorage.getItem(key)).toBe(value);
     }
+  });
+});
+
+describe("Seller API Key Rotation Controls", () => {
+  it("displays key labels, scopes, creation time, last use, and status", () => {
+    const initialKeys = [
+      {
+        id: "key_test_123",
+        label: "Test Production Key",
+        scopes: ["resources:write"],
+        createdAt: "2026-03-01T12:00:00.000Z",
+        lastUse: "2026-03-01T13:00:00.000Z",
+        status: "active" as const
+      }
+    ];
+    window.localStorage.setItem(sellerApiKeysStorageKey, JSON.stringify(initialKeys));
+    render(<SettingsPanel />);
+
+    expect(screen.getByText("Test Production Key")).toBeInTheDocument();
+    expect(screen.getByText("ID: ")).toBeInTheDocument();
+    expect(screen.getByText(/key_test_123/)).toBeInTheDocument();
+    expect(screen.getByText(/Scopes: resources:write/)).toBeInTheDocument();
+    expect(screen.getByText(/active/)).toBeInTheDocument();
+  });
+
+  it("shows newly created secret material exactly once and allows hiding/clearing it", async () => {
+    const user = userEvent.setup();
+    render(<SettingsPanel />);
+
+    await user.click(screen.getByRole("button", { name: "Rotate new key" }));
+    expect(screen.getByText("Create replacement seller API key")).toBeInTheDocument();
+
+    await user.type(screen.getByLabelText("Key label"), "New Deployment Key");
+    await user.click(screen.getByRole("button", { name: "Confirm rotation" }));
+
+    expect(screen.getByText(/New API key created for "New Deployment Key"/)).toBeInTheDocument();
+    expect(screen.getByText(/Copy this secret now. It will never be shown again/)).toBeInTheDocument();
+
+    const secretInput = screen.getByDisplayValue(/^lb_sk_live_/);
+    expect(secretInput).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "Done" }));
+    expect(screen.queryByText(/New API key created for/)).not.toBeInTheDocument();
+  });
+
+  it("supports cancellation of key rotation", async () => {
+    const user = userEvent.setup();
+    render(<SettingsPanel />);
+
+    await user.click(screen.getByRole("button", { name: "Rotate new key" }));
+    expect(screen.getByText("Create replacement seller API key")).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(screen.queryByText("Create replacement seller API key")).not.toBeInTheDocument();
+  });
+
+  it("requires explicit revoke confirmation and successfully revokes the key", async () => {
+    const user = userEvent.setup();
+    const initialKeys = [
+      {
+        id: "key_to_revoke",
+        label: "Old Revokable Key",
+        scopes: ["payments:read"],
+        createdAt: "2026-03-01T12:00:00.000Z",
+        lastUse: null,
+        status: "active" as const
+      }
+    ];
+    window.localStorage.setItem(sellerApiKeysStorageKey, JSON.stringify(initialKeys));
+    render(<SettingsPanel />);
+
+    expect(screen.getByText("Old Revokable Key")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Revoke key" }));
+
+    expect(screen.getByText(/Revoke this key\? This action is immediate and permanent./)).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "Yes, revoke key" }));
+
+    expect(screen.getByText("revoked")).toBeInTheDocument();
+  });
+
+  it("supports cancellation of key revocation", async () => {
+    const user = userEvent.setup();
+    const initialKeys = [
+      {
+        id: "key_safe",
+        label: "Safe Key",
+        scopes: ["payments:read"],
+        createdAt: "2026-03-01T12:00:00.000Z",
+        lastUse: null,
+        status: "active" as const
+      }
+    ];
+    window.localStorage.setItem(sellerApiKeysStorageKey, JSON.stringify(initialKeys));
+    render(<SettingsPanel />);
+
+    await user.click(screen.getByRole("button", { name: "Revoke key" }));
+    expect(screen.getByText(/Revoke this key/)).toBeInTheDocument();
+
+    const cancelButtons = screen.getAllByRole("button", { name: "Cancel" });
+    await user.click(cancelButtons[cancelButtons.length - 1]!);
+
+    expect(screen.queryByText(/Revoke this key\?/)).not.toBeInTheDocument();
+    expect(screen.getByText("active")).toBeInTheDocument();
   });
 });

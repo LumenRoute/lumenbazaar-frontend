@@ -70,19 +70,25 @@ export class ApiClientError extends Error {
   readonly details: Record<string, unknown> | undefined;
   readonly requestId: string | undefined;
   readonly status: number;
+  readonly retryAfterMs: number | undefined;
+  readonly retryDeadline: number | undefined;
 
   constructor({
     code,
     details,
     message,
     requestId,
-    status
+    status,
+    retryAfterMs,
+    retryDeadline
   }: {
     code: string;
     details?: Record<string, unknown>;
     message: string;
     requestId?: string;
     status: number;
+    retryAfterMs?: number;
+    retryDeadline?: number;
   }) {
     super(message);
     this.name = "ApiClientError";
@@ -90,6 +96,8 @@ export class ApiClientError extends Error {
     this.details = details;
     this.requestId = requestId;
     this.status = status;
+    this.retryAfterMs = retryAfterMs;
+    this.retryDeadline = retryDeadline;
   }
 }
 
@@ -97,6 +105,7 @@ export class LumenBazaarApiClient {
   private readonly baseUrl: string;
   private compatibility: Promise<BackendContract> | undefined;
   private readonly expectedNetwork: NetworkId;
+  private readonly expectedSchemaRevision: string;
   private readonly fetchImpl: typeof fetch;
   private readonly mode: RuntimeEnvironment;
   private readonly validateCompatibility: boolean;
@@ -106,6 +115,7 @@ export class LumenBazaarApiClient {
 
     this.baseUrl = options.baseUrl ?? config.apiBaseUrl;
     this.expectedNetwork = options.expectedNetwork ?? config.defaultNetwork;
+    this.expectedSchemaRevision = config.schemaRevision;
     this.fetchImpl = options.fetchImpl ?? ((input, init) => fetch(input, init));
     this.mode = options.mode ?? config.environment;
     this.validateCompatibility = options.validateCompatibility ?? true;
@@ -338,8 +348,9 @@ export class LumenBazaarApiClient {
       this.getSupported()
     ])
       .then(([version, readiness, supported]) =>
-        assertBackendCompatibility({
+        assertBackendCompatibilityWithRevision({
           expectedNetwork: this.expectedNetwork,
+          expectedSchemaRevision: this.expectedSchemaRevision,
           mode: this.mode,
           readiness,
           supported,
@@ -355,9 +366,12 @@ export class LumenBazaarApiClient {
   }
 }
 
+export type SchemaRevisionStatus = "compatible" | "incompatible" | "unknown";
+
 export type BackendContract = {
   environment: string;
   network: NetworkId;
+  revisionStatus: SchemaRevisionStatus;
   version: string;
   x402Version: 2;
 };
@@ -370,6 +384,30 @@ export function assertBackendCompatibility({
   version
 }: {
   expectedNetwork: NetworkId;
+  mode: RuntimeEnvironment;
+  readiness: Readiness;
+  supported: ReturnType<typeof supportedSchema.parse>;
+  version: ReturnType<typeof versionSchema.parse>;
+}): BackendContract {
+  return assertBackendCompatibilityWithRevision({
+    expectedNetwork,
+    mode,
+    readiness,
+    supported,
+    version
+  });
+}
+
+export function assertBackendCompatibilityWithRevision({
+  expectedNetwork,
+  expectedSchemaRevision,
+  mode,
+  readiness,
+  supported,
+  version
+}: {
+  expectedNetwork: NetworkId;
+  expectedSchemaRevision?: string;
   mode: RuntimeEnvironment;
   readiness: Readiness;
   supported: ReturnType<typeof supportedSchema.parse>;
@@ -402,9 +440,20 @@ export function assertBackendCompatibility({
     });
   }
 
+  const backendRev = version.commit ?? version.version;
+  const expectedRev = expectedSchemaRevision ?? supportedBackendApiVersion;
+  
+  let revisionStatus: SchemaRevisionStatus = "compatible";
+  if (!backendRev || !expectedRev) {
+    revisionStatus = "unknown";
+  } else if (backendRev !== expectedRev && version.version !== expectedRev) {
+    revisionStatus = "incompatible";
+  }
+
   return {
     environment: version.environment,
     network: expectedNetwork,
+    revisionStatus,
     version: version.version,
     x402Version: 2
   };
@@ -450,15 +499,20 @@ function createRequestId() {
 
 async function parseApiError(response: Response) {
   const body = await readJson(response);
+  const retryAfterHeader = response.headers.get("retry-after");
+  const { retryAfterMs, retryDeadline } = parseRetryAfter(retryAfterHeader, response.status);
   const parsed = apiFailureSchema.safeParse(body);
 
   if (parsed.success) {
-    return toClientError(response.status, parsed.data);
+    return toClientError(response.status, parsed.data, retryAfterMs, retryDeadline);
   }
 
   return new ApiClientError({
     code: "INTERNAL_ERROR",
     message: `Request failed with HTTP ${response.status}.`,
+    requestId: response.headers.get("x-request-id") ?? undefined,
+    retryAfterMs,
+    retryDeadline,
     status: response.status
   });
 }
@@ -471,12 +525,72 @@ async function readJson(response: Response) {
   }
 }
 
-function toClientError(status: number, failure: ApiFailure) {
+function parseRetryAfter(
+  headerValue: string | null,
+  status: number,
+  now = Date.now()
+): { retryAfterMs: number | undefined; retryDeadline: number | undefined } {
+  if (!headerValue) {
+    if (status === 503 || status === 429) {
+      const defaultSeconds = status === 503 ? 30 : 15;
+      const retryAfterMs = defaultSeconds * 1000;
+      return {
+        retryAfterMs,
+        retryDeadline: now + retryAfterMs
+      };
+    }
+    return { retryAfterMs: undefined, retryDeadline: undefined };
+  }
+
+  const trimmed = headerValue.trim();
+  let retryAfterMs: number | undefined = undefined;
+
+  if (/^\d+$/.test(trimmed)) {
+    const seconds = Number(trimmed);
+    if (Number.isFinite(seconds) && seconds >= 0) {
+      retryAfterMs = seconds * 1000;
+    }
+  } else {
+    const parsedDate = Date.parse(trimmed);
+    if (!isNaN(parsedDate)) {
+      const diff = parsedDate - now;
+      if (diff > 0) {
+        retryAfterMs = diff;
+      } else {
+        retryAfterMs = 0;
+      }
+    }
+  }
+
+  if (retryAfterMs === undefined) {
+    const fallbackSeconds = status === 503 ? 30 : 15;
+    retryAfterMs = fallbackSeconds * 1000;
+  } else {
+    const maxWindowMs = 24 * 60 * 60 * 1000;
+    if (retryAfterMs > maxWindowMs) {
+      retryAfterMs = maxWindowMs;
+    }
+  }
+
+  return {
+    retryAfterMs,
+    retryDeadline: now + retryAfterMs
+  };
+}
+
+function toClientError(
+  status: number,
+  failure: ApiFailure,
+  retryAfterMs?: number,
+  retryDeadline?: number
+) {
   return new ApiClientError({
     code: failure.error.code,
     details: failure.error.details,
     message: failure.error.message,
     requestId: failure.requestId,
+    retryAfterMs,
+    retryDeadline,
     status
   });
 }

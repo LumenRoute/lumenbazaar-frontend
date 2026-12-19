@@ -47,6 +47,23 @@ export type ExpectedChallengeTerms = {
   resourceUrl: string;
 };
 
+export type ResourcePriceSnapshot = {
+  amount: string;
+  asset: string;
+  assetCode?: string;
+  assetIssuer?: string;
+};
+
+export type PriceRevisionComparison = {
+  changed: boolean;
+  oldAmount: string;
+  newAmount: string;
+  oldAsset: string;
+  newAsset: string;
+  oldAssetCode?: string;
+  newAssetCode?: string;
+};
+
 export type ValidatedPaymentChallenge = {
   challenge: PaymentRequiredV2;
   expiresAt: number;
@@ -55,6 +72,26 @@ export type ValidatedPaymentChallenge = {
   request: PreservedPaidRequest;
   requirement: ExactPaymentRequirements;
 };
+
+export function compareResourcePriceSnapshot(
+  snapshot: ResourcePriceSnapshot,
+  challenge: ValidatedPaymentChallenge
+): PriceRevisionComparison {
+  const oldAmount = snapshot.amount;
+  const newAmount = challenge.requirement.amount;
+  const oldAsset = snapshot.asset;
+  const newAsset = challenge.requirement.asset;
+
+  return {
+    changed: oldAmount !== newAmount || oldAsset !== newAsset,
+    oldAmount,
+    newAmount,
+    oldAsset,
+    newAsset,
+    oldAssetCode: snapshot.assetCode,
+    newAssetCode: challenge.requirement.extra?.assetCode ?? snapshot.assetCode
+  };
+}
 
 type RequestChallengeOptions = {
   fetchImpl?: typeof fetch;

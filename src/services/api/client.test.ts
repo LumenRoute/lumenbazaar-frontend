@@ -364,6 +364,72 @@ describe("LumenBazaarApiClient", () => {
     expect(latest.id).toBe("conformance_run_1");
   });
 
+  it("parses Retry-After seconds, HTTP-date forms, and malformed headers for 429 and 503 responses", async () => {
+    const fetchImpl = vi
+      .fn()
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify({ error: { code: "RATE_LIMITED", message: "Too many requests." }, ok: false }), {
+          status: 429,
+          headers: { "Retry-After": "10" }
+        })
+      )
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify({ error: { code: "INTERNAL_ERROR", message: "Maintenance." }, ok: false }), {
+          status: 503,
+          headers: { "Retry-After": "Wed, 21 Oct 2026 07:28:00 GMT" }
+        })
+      )
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify({ error: { code: "RATE_LIMITED", message: "Malformed." }, ok: false }), {
+          status: 429,
+          headers: { "Retry-After": "not-a-valid-date-or-number" }
+        })
+      );
+
+    const client = new LumenBazaarApiClient({
+      baseUrl: "https://api.example.test",
+      fetchImpl: fetchImpl as unknown as typeof fetch,
+      validateCompatibility: false
+    });
+
+    let error429: unknown;
+    try {
+      await client.getHealth();
+    } catch (e) {
+      error429 = e;
+    }
+
+    expect(error429).toMatchObject({
+      status: 429,
+      retryAfterMs: 10000
+    });
+    expect((error429 as { retryDeadline?: number }).retryDeadline).toBeTypeOf("number");
+
+    let error503: unknown;
+    try {
+      await client.getHealth();
+    } catch (e) {
+      error503 = e;
+    }
+
+    expect(error503).toMatchObject({
+      status: 503
+    });
+    expect((error503 as { retryAfterMs?: number }).retryAfterMs).toBeGreaterThanOrEqual(0);
+
+    let errorMalformed: unknown;
+    try {
+      await client.getHealth();
+    } catch (e) {
+      errorMalformed = e;
+    }
+
+    expect(errorMalformed).toMatchObject({
+      status: 429,
+      retryAfterMs: 15000
+    });
+  });
+
   it("parses supported exact and upto schemes", async () => {
     const fetchImpl = vi.fn(async () =>
       Response.json({
