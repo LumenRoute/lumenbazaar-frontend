@@ -163,22 +163,15 @@ export const assetMetadataSchema = z.object({
     .max(7, "Decimals must not exceed 7"),
   issuer: z
     .string()
-    .refine(
-      isValidStellarAccountAddress,
-      "Issuer must be a valid Stellar account address"
-    )
+    .refine(isValidStellarAccountAddress, "Issuer must be a valid Stellar account address")
     .optional(),
-  symbol: z
-    .string()
-    .refine(isValidAssetCode, "Symbol must be 1-12 alphanumeric characters")
+  symbol: z.string().refine(isValidAssetCode, "Symbol must be 1-12 alphanumeric characters")
 });
 
 export type AssetMetadata = z.infer<typeof assetMetadataSchema>;
 
 const supportedAssetSchema = z.object({
-  code: z
-    .string()
-    .refine(isValidAssetCode, "Asset code must be 1-12 alphanumeric characters"),
+  code: z.string().refine(isValidAssetCode, "Asset code must be 1-12 alphanumeric characters"),
   contractId: z
     .string()
     .refine(
@@ -189,10 +182,7 @@ const supportedAssetSchema = z.object({
   decimals: z.number().int().min(0).max(7),
   issuer: z
     .string()
-    .refine(
-      isValidStellarAccountAddress,
-      "Issuer must be a valid Stellar account address"
-    )
+    .refine(isValidStellarAccountAddress, "Issuer must be a valid Stellar account address")
 });
 
 export const networksSchema = z.object({
@@ -524,11 +514,9 @@ export type SettlementRequest = z.infer<typeof settlementRequestSchema>;
  * Stellar transaction hashes are always 64 hexadecimal characters (SHA-256).
  * This pattern rejects synthetic identifiers like "upto-*" or other non-hex values.
  */
-const stellarTransactionHashSchema = z
-  .string()
-  .regex(/^[a-f0-9]{64}$/i, {
-    message: "Transaction hash must be a 64-character hexadecimal string (Stellar transaction format)"
-  });
+const stellarTransactionHashSchema = z.string().regex(/^[a-f0-9]{64}$/i, {
+  message: "Transaction hash must be a 64-character hexadecimal string (Stellar transaction format)"
+});
 
 export const settlementSchema = z.object({
   amount: z
@@ -766,3 +754,39 @@ export const endpointTlsCertificateSchema = z.object({
 });
 
 export type EndpointTlsCertificate = z.infer<typeof endpointTlsCertificateSchema>;
+
+export const reachabilityReasonCodeSchema = z.enum([
+  "OK",
+  "DNS_NOT_FOUND",
+  "CONNECTION_REFUSED",
+  "TIMEOUT",
+  "TLS_CERT_INVALID",
+  "TLS_HOSTNAME_MISMATCH",
+  "CORS_BLOCKED",
+  "POLICY_ROBOTS_DENIED",
+  "POLICY_PRIVATE_ADDRESS",
+  "POLICY_REDIRECT_NOT_ALLOWED",
+  "HTTP_4XX",
+  "HTTP_5XX",
+  "RATE_LIMITED",
+  "UNSUPPORTED_TARGET"
+]);
+
+export type ReachabilityReasonCode = z.infer<typeof reachabilityReasonCodeSchema>;
+
+export const endpointReachabilityResultSchema = z.object({
+  checkedAt: z.string(),
+  reachable: z.boolean(),
+  reasonCode: z.string().min(1)
+});
+
+export type EndpointReachabilityResult = z.infer<typeof endpointReachabilityResultSchema>;
+
+export const reachabilityProbeInputSchema = z.object({
+  network: networkIdSchema,
+  routeTemplate: z.string().trim().min(1).max(500),
+  type: resourceTypeSchema,
+  url: z.string().url().refine(isValidAbsoluteUrl, "URL must be an absolute HTTP(S) URL")
+});
+
+export type ReachabilityProbeInput = z.infer<typeof reachabilityProbeInputSchema>;

@@ -16,78 +16,14 @@ import {
 } from "@/fixtures/lumenbazaar";
 import { currentRuntimeMode } from "@/services/runtime-mode";
 
+/** Operator and catalog status polling is nonessential background work. */
+export const OPERATOR_POLLING_POLICY = {
+  kind: "background",
+  pauseWhenHidden: true
+} as const;
 
-export async function loadOperatorSnapshot(
-  client: OperatorClient = apiClient,
-  mode: RuntimeEnvironment = currentRuntimeMode()
-): Promise<OperatorSnapshot> {
-  if (isDemoMode(mode)) {
-    const checkedAt = new Date().toISOString();
-    return {
-      checkedAt,
-      conformance: demoConformanceRun,
-      healthRows: demoOperatorHealthRows(),
-      metrics: demoOperatorMetrics,
-      networks: demoNetworks(),
-      source: "demo",
-      supported: demoSupportedPaymentSchemes,
-      version: {
-        commit: "demo-build",
-        environment: "demo",
-        service: "lumenbazaar-backend",
-        version: "0.1.0"
-      },
-      warnings: []
-    };
-  }
-
-  const checkedAt = new Date().toISOString();
-  const [health, readiness, networksResponse, supported, conformance, version] =
-    await Promise.allSettled([
-      client.getHealth(),
-      client.getReadiness(),
-      client.getNetworks(),
-      client.getSupported(),
-      client.getLatestConformanceRun(),
-      client.getVersion()
-    ]);
-  const networks = networksResponse.status === "fulfilled" ? networksResponse.value.networks : [];
-  const results = {
-    health,
-    readiness,
-    networks: networksResponse,
-    supported,
-    conformance,
-    version
-  };
-  const unavailable = Object.entries(results)
-    .filter(([, result]) => result.status === "rejected")
-    .map(([name]) => name);
-  const successful = Object.keys(results).length - unavailable.length;
-
-  return {
-    checkedAt,
-    conformance: conformance.status === "fulfilled" ? conformance.value : null,
-    healthRows: liveHealthRows(
-      health.status === "fulfilled" ? health.value : undefined,
-      readiness.status === "fulfilled" ? readiness.value : undefined,
-      { networks },
-      checkedAt
-    ),
-    metrics: {
-      queueDepth: { "settlement-confirmation": null },
-      settlementLatencyP95Ms: null,
-      settlementSuccessRate: null
-    },
-    networks,
-    source: successful === 0 ? "unavailable" : unavailable.length === 0 ? "api" : "partial",
-    supported:
-      supported.status === "fulfilled"
-        ? supported.value
-        : { extensions: [], kinds: [], signers: {} },
-    version: version.status === "fulfilled" ? version.value : null,
-    warnings: [...unavailable, "metrics"]
-  };
+export function shouldPauseOperatorPolling(hidden: boolean): boolean {
+  return hidden && OPERATOR_POLLING_POLICY.pauseWhenHidden;
 }
 export type OperatorHealthStatus = "operational" | "degraded" | "down" | "unknown";
 
@@ -147,7 +83,7 @@ export type OperatorSnapshot = {
 
 type OperatorClient = Pick<
   LumenBazaarApiClient,
-  |"getCapabilities"
+  | "getCapabilities"
   | "getHealth"
   | "getLatestConformanceRun"
   | "getNetworks"
@@ -161,7 +97,9 @@ type NetworkProbeClient = Pick<LumenBazaarApiClient, "getHealth" | "getReadiness
 export async function loadOperatorSnapshot(
   client: OperatorClient = apiClient,
   mode: RuntimeEnvironment = currentRuntimeMode()
-): Promise<OperatorSnapshot & { capabilities?: import("@/services/api/schemas").CapabilityDocument | null }> {
+): Promise<
+  OperatorSnapshot & { capabilities?: import("@/services/api/schemas").CapabilityDocument | null }
+> {
   if (isDemoMode(mode)) {
     const checkedAt = new Date().toISOString();
     return {
@@ -239,6 +177,7 @@ export async function loadOperatorSnapshot(
     version: version.status === "fulfilled" ? version.value : null,
     warnings: [...unavailable, "metrics"]
   };
+}
 
 /**
  * Read-only connectivity probe for the global status banner.

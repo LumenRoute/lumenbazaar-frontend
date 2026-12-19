@@ -76,6 +76,22 @@ export function getActivePollingCount(): { timers: number; listeners: number } {
   };
 }
 
+/**
+ * Payment polling follows the documented terminal-safety policy: pause while
+ * the tab is hidden, resume with jitter, and never poll terminal states.
+ */
+export const PAYMENT_POLLING_POLICY = {
+  pauseWhenHidden: true,
+  resumeWithJitter: true,
+  skipTerminalStates: true
+} as const;
+
+export function isTerminalPaymentStatus(status: string | null | undefined): boolean {
+  return (
+    status === "settled" || status === "failed" || status === "confirmed" || status === "finalized"
+  );
+}
+
 export function resetPollingLeakTrackers(): void {
   for (const timer of activePollingTimers) {
     if (typeof timer === "number") {
@@ -344,9 +360,7 @@ export function confirmedReceiptLedger(
 
   const ledger = receipt.ledger;
 
-  return typeof ledger === "number" && Number.isInteger(ledger) && ledger > 0
-    ? ledger
-    : undefined;
+  return typeof ledger === "number" && Number.isInteger(ledger) && ledger > 0 ? ledger : undefined;
 }
 
 export function formatPaymentAmount(amount: string, assetCode: string) {

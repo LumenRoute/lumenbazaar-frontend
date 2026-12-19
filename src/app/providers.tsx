@@ -1,7 +1,7 @@
 "use client";
 
 import { QueryClientProvider } from "@tanstack/react-query";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useWallet } from "@/components/layout/network-status-provider";
 
 import { TelemetryProvider } from "@/app/telemetry-context";
@@ -10,7 +10,7 @@ import { MotionProvider } from "@/hooks/motion-context";
 import { NetworkStatusProvider } from "@/components/layout/network-status-provider";
 import { SellerSessionProvider } from "@/components/seller/seller-session-provider";
 import { loadRuntimeConfig } from "@/config/runtime";
-import { createQueryClient } from "@/services/api/query";
+import { createQueryClient, installVisibilityPolling } from "@/services/api/query";
 import {
   createTelemetryService,
   ConsoleSink,
@@ -75,31 +75,34 @@ function generateSessionId(): string {
 export function Providers({ children }: { children: React.ReactNode }) {
   const [queryClient] = useState(() => createQueryClient());
   const [telemetryService] = useState(() => initializeTelemetry());
-  const [previousNetwork, setPreviousNetwork] = useState<string | null>(null);
   const wallet = useWallet();
+  const previousNetworkRef = useRef<string | null>(null);
+
+  useEffect(() => installVisibilityPolling(queryClient).dispose, [queryClient]);
 
   useEffect(() => {
-    if (previousNetwork && wallet.actualNetwork !== previousNetwork) {
+    const currentNetwork = wallet.actualNetwork ?? null;
+    if (previousNetworkRef.current !== null && currentNetwork !== previousNetworkRef.current) {
       queryClient.cancelQueries();
       queryClient.invalidateQueries({
         predicate: (query) => {
           const key = query.queryKey as string[];
-          return key.includes(previousNetwork);
+          return key.includes(previousNetworkRef.current as string);
         }
       });
     }
-    setPreviousNetwork(wallet.actualNetwork);
-  }, [wallet.actualNetwork, previousNetwork, queryClient]);
+    previousNetworkRef.current = currentNetwork;
+  }, [wallet.actualNetwork, queryClient]);
 
   return (
     <QueryClientProvider client={queryClient}>
       <ThemeProvider>
         <MotionProvider>
-        <NetworkStatusProvider>
-          <TelemetryProvider service={telemetryService}>
-            <SellerSessionProvider>{children}</SellerSessionProvider>
-          </TelemetryProvider>
-        </NetworkStatusProvider>
+          <NetworkStatusProvider>
+            <TelemetryProvider service={telemetryService}>
+              <SellerSessionProvider>{children}</SellerSessionProvider>
+            </TelemetryProvider>
+          </NetworkStatusProvider>
         </MotionProvider>
       </ThemeProvider>
     </QueryClientProvider>
