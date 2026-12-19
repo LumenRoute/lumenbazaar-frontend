@@ -5,6 +5,7 @@ import { useEffect, useMemo, useState } from "react";
 
 import { Button } from "@/components/ui/button";
 import { Card, CardBody, CardHeader } from "@/components/ui/card";
+import { formatSchemaLintLocation, lintResourceSchemas } from "@/components/resources/schema-utils";
 import { apiClient } from "@/services/api/client";
 import {
   RESOURCE_PUBLISH_OMITTED_FIELDS,
@@ -48,6 +49,17 @@ export function ResourceWizardPublish({
     }
   }, [draft, sellerId]);
 
+  const lintFindings = useMemo(
+    () =>
+      lintResourceSchemas(
+        draft.inputSchema ?? { properties: {}, type: "object" },
+        draft.outputSchema ?? { properties: {}, type: "object" }
+      ),
+    [draft.inputSchema, draft.outputSchema]
+  );
+  const lintErrors = lintFindings.filter((finding) => finding.severity === "error");
+  const lintWarnings = lintFindings.filter((finding) => finding.severity === "warning");
+
   // Validate the exact payload shown in the preview.
   useEffect(() => {
     async function validate() {
@@ -83,6 +95,11 @@ export function ResourceWizardPublish({
   async function handlePublish() {
     if (payload === null) {
       setError("Resource is incomplete. Please fix errors before publishing.");
+      return;
+    }
+
+    if (lintErrors.length > 0) {
+      setError("Blocking schema errors must be fixed before publishing.");
       return;
     }
 
@@ -199,6 +216,34 @@ export function ResourceWizardPublish({
             )}
           </div>
 
+          {/* Local schema lint feedback */}
+          {lintErrors.length > 0 ? (
+            <div className="rounded-lg border border-red-200 bg-red-50 p-4" role="alert">
+              <p className="font-medium text-red-900">Blocking schema errors</p>
+              <div className="mt-2 space-y-1">
+                {lintErrors.map((finding, idx) => (
+                  <p className="text-xs text-red-800" key={idx}>
+                    <span className="font-mono">{formatSchemaLintLocation(finding)}</span>{" "}
+                    <span className="font-medium">[{finding.rule}]</span> {finding.message}
+                  </p>
+                ))}
+              </div>
+            </div>
+          ) : null}
+          {lintWarnings.length > 0 ? (
+            <div className="rounded-lg border border-amber-200 bg-amber-50 p-4">
+              <p className="font-medium text-amber-900">Schema warnings</p>
+              <div className="mt-2 space-y-1">
+                {lintWarnings.map((finding, idx) => (
+                  <p className="text-xs text-amber-800" key={idx}>
+                    <span className="font-mono">{formatSchemaLintLocation(finding)}</span>{" "}
+                    <span className="font-medium">[{finding.rule}]</span> {finding.message}
+                  </p>
+                ))}
+              </div>
+            </div>
+          ) : null}
+
           {/* Warnings */}
           {validationResult?.warnings && validationResult.warnings.length > 0 && (
             <div className="rounded-lg border border-amber-200 bg-amber-50 p-4">
@@ -296,6 +341,7 @@ export function ResourceWizardPublish({
               disabled={
                 !canMutate ||
                 payload === null ||
+                lintErrors.length > 0 ||
                 !validationResult?.valid ||
                 publishing ||
                 validating ||

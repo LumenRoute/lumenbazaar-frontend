@@ -37,8 +37,21 @@ import {
   type ResourceDraft,
   type ResourceDraftRecovery
 } from "@/services/resource-creation";
+import {
+  BASIC_WIZARD_STEP,
+  readWizardStepFromSearch,
+  resolveWizardStep,
+  withWizardStepUrl,
+  type WizardStep
+} from "@/services/resource-wizard-url";
 
-export type WizardStep = "basic-info" | "pricing" | "metadata" | "snippets" | "review" | "publish";
+export type { WizardStep };
+
+const WIZARD_STEP_URL_PATH = "/seller/new-resource";
+
+function isWizardStepUrlPath(pathname: string) {
+  return pathname === WIZARD_STEP_URL_PATH;
+}
 
 type ResourceWizardProps = {
   onCancel: () => void;
@@ -63,12 +76,28 @@ const EDIT_STEPS: Array<{ id: WizardStep; label: string; description: string }> 
   { id: "review", label: "Review changes", description: "Compare versions and publish" }
 ];
 
-export function ResourceWizard({ onCancel, onPublish, resourceId, duplicateId, sellerId }: ResourceWizardProps) {
+export function ResourceWizard({
+  onCancel,
+  onPublish,
+  resourceId,
+  duplicateId,
+  sellerId
+}: ResourceWizardProps) {
   const [draft, setDraft] = useState<ResourceDraft | null>(null);
   const [editBase, setEditBase] = useState<Resource | null>(null);
   const [editError, setEditError] = useState<Error | null>(null);
-  const [editLoading, setEditLoading] = useState(resourceId !== undefined || duplicateId !== undefined);
-  const [currentStep, setCurrentStep] = useState<WizardStep>("basic-info");
+  const [editLoading, setEditLoading] = useState(
+    resourceId !== undefined || duplicateId !== undefined
+  );
+  const [currentStep, setCurrentStep] = useState<WizardStep>(() => {
+    if (typeof window === "undefined" || !isWizardStepUrlPath(window.location.pathname)) {
+      return BASIC_WIZARD_STEP;
+    }
+    const requested = readWizardStepFromSearch(window.location.search);
+    return requested !== null && requested.length > 0
+      ? (requested as WizardStep)
+      : BASIC_WIZARD_STEP;
+  });
   const [isLoading, setIsLoading] = useState(false);
   const [unsavedChanges, setUnsavedChanges] = useState(false);
   const [baseline, setBaseline] = useState<ResourceDraft | null>(null);
@@ -80,6 +109,52 @@ export function ResourceWizard({ onCancel, onPublish, resourceId, duplicateId, s
   const importInputRef = useRef<HTMLInputElement | null>(null);
   const steps = resourceId === undefined ? CREATE_STEPS : EDIT_STEPS;
   const dirty = draft !== null && hasMeaningfulDraftChanges(draft, baseline);
+
+  // Restore a valid step from the URL once the draft is available, and
+  // redirect invalid or inaccessible step identifiers deterministically.
+  useEffect(() => {
+    if (!draft || typeof window === "undefined") return;
+    if (!isWizardStepUrlPath(window.location.pathname)) return;
+    const resolved = resolveWizardStep(
+      readWizardStepFromSearch(window.location.search),
+      draft,
+      steps
+    );
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    setCurrentStep(resolved.step);
+    const nextUrl = withWizardStepUrl(
+      window.location.pathname,
+      window.location.search,
+      resolved.step
+    );
+    if (resolved.redirected || readWizardStepFromSearch(window.location.search) === null) {
+      window.history.replaceState(null, "", nextUrl);
+    }
+  }, [draft, steps]);
+
+  // Browser back and forward restore the canonical step from the URL.
+  useEffect(() => {
+    if (typeof window === "undefined" || !draft) return;
+    const currentDraft = draft;
+    function handlePopState() {
+      if (!isWizardStepUrlPath(window.location.pathname)) return;
+      const resolved = resolveWizardStep(
+        readWizardStepFromSearch(window.location.search),
+        currentDraft,
+        steps
+      );
+      setCurrentStep(resolved.step);
+      if (resolved.redirected) {
+        window.history.replaceState(
+          null,
+          "",
+          withWizardStepUrl(window.location.pathname, window.location.search, resolved.step)
+        );
+      }
+    }
+    window.addEventListener("popstate", handlePopState);
+    return () => window.removeEventListener("popstate", handlePopState);
+  }, [draft, steps]);
 
   useUnsavedChangesGuard(dirty && !isLoading);
 
@@ -188,10 +263,23 @@ export function ResourceWizard({ onCancel, onPublish, resourceId, duplicateId, s
     setUnsavedChanges(true);
   }
 
+  function goToStep(requested: WizardStep) {
+    if (!draft) return;
+    const resolved = resolveWizardStep(requested, draft, steps);
+    setCurrentStep(resolved.step);
+    if (typeof window !== "undefined" && isWizardStepUrlPath(window.location.pathname)) {
+      window.history.pushState(
+        null,
+        "",
+        withWizardStepUrl(window.location.pathname, window.location.search, resolved.step)
+      );
+    }
+  }
+
   function handleNext() {
     const stepIndex = steps.findIndex((s) => s.id === currentStep);
     if (stepIndex < steps.length - 1) {
-      setCurrentStep(steps[stepIndex + 1]!.id);
+      goToStep(steps[stepIndex + 1]!.id);
       window.scrollTo({ top: 0, behavior: "smooth" });
     }
   }
@@ -199,7 +287,7 @@ export function ResourceWizard({ onCancel, onPublish, resourceId, duplicateId, s
   function handlePrev() {
     const stepIndex = steps.findIndex((s) => s.id === currentStep);
     if (stepIndex > 0) {
-      setCurrentStep(steps[stepIndex - 1]!.id);
+      goToStep(steps[stepIndex - 1]!.id);
       window.scrollTo({ top: 0, behavior: "smooth" });
     }
   }
@@ -291,7 +379,7 @@ export function ResourceWizard({ onCancel, onPublish, resourceId, duplicateId, s
         {steps.map((step, index) => (
           <button
             key={step.id}
-            onClick={() => setCurrentStep(step.id)}
+            onClick={() => goToStep(step.id)}
             className={`flex-shrink-0 rounded-lg px-4 py-2 text-sm font-medium transition-colors ${
               step.id === currentStep
                 ? "bg-teal-100 text-teal-700"
