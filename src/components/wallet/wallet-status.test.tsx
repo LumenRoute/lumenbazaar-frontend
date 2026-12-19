@@ -73,6 +73,28 @@ beforeEach(() => {
 });
 
 describe("WalletStatus", () => {
+  it("renders compatibility diagnostics report and allows copying redacted summary", async () => {
+    const user = userEvent.setup();
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    Object.assign(navigator, {
+      clipboard: { writeText }
+    });
+
+    wallets.connectFreighterWallet.mockResolvedValue(connectedState());
+    render(<WalletStatus />);
+
+    await user.click(screen.getByRole("button", { name: /Connect Freighter/i }));
+    expect(await screen.findByRole("button", { name: "Compatibility Diagnostics" })).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "Compatibility Diagnostics" }));
+    expect(screen.getByText("Wallet Extension Diagnostics")).toBeInTheDocument();
+    expect(screen.getByText(/compatibilityReason/)).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "Copy Report" }));
+    expect(writeText).toHaveBeenCalledTimes(1);
+    expect(screen.getByRole("button", { name: "Copied Report" })).toBeInTheDocument();
+  });
+
   it("renders a non-custodial Freighter connect action", () => {
     render(<WalletStatus />);
 
