@@ -10,7 +10,7 @@ import { MotionProvider } from "@/hooks/motion-context";
 import { NetworkStatusProvider } from "@/components/layout/network-status-provider";
 import { SellerSessionProvider } from "@/components/seller/seller-session-provider";
 import { loadRuntimeConfig } from "@/config/runtime";
-import { createQueryClient } from "@/services/api/query";
+import { createQueryClient, installVisibilityPolling } from "@/services/api/query";
 import {
   createTelemetryService,
   ConsoleSink,
@@ -77,6 +77,8 @@ export function Providers({ children }: { children: React.ReactNode }) {
   const [telemetryService] = useState(() => initializeTelemetry());
   const [previousNetwork, setPreviousNetwork] = useState<string | null>(null);
   const wallet = useWallet();
+
+  useEffect(() => installVisibilityPolling(queryClient).dispose, [queryClient]);
 
   useEffect(() => {
     if (previousNetwork && wallet.actualNetwork !== previousNetwork) {

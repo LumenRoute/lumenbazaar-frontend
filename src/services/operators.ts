@@ -16,6 +16,15 @@ import {
 } from "@/fixtures/lumenbazaar";
 import { currentRuntimeMode } from "@/services/runtime-mode";
 
+/** Operator and catalog status polling is nonessential background work. */
+export const OPERATOR_POLLING_POLICY = {
+  kind: "background",
+  pauseWhenHidden: true
+} as const;
+
+export function shouldPauseOperatorPolling(hidden: boolean): boolean {
+  return hidden && OPERATOR_POLLING_POLICY.pauseWhenHidden;
+}
 
 export async function loadOperatorSnapshot(
   client: OperatorClient = apiClient,
@@ -239,6 +248,7 @@ export async function loadOperatorSnapshot(
     version: version.status === "fulfilled" ? version.value : null,
     warnings: [...unavailable, "metrics"]
   };
+}
 
 /**
  * Read-only connectivity probe for the global status banner.

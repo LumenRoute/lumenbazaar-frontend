@@ -1,5 +1,14 @@
+import type { Metadata } from "next";
+
 import { apiClient, type ApiClientError, type LumenBazaarApiClient } from "@/services/api/client";
-import type { Receipt, Resource, ResourceAvailabilityHistory, ResourcePaymentSummary, Seller } from "@/services/api/schemas";
+import {
+  resourceSchema,
+  type Receipt,
+  type Resource,
+  type ResourceAvailabilityHistory,
+  type ResourcePaymentSummary,
+  type Seller
+} from "@/services/api/schemas";
 import { isDemoMode, type RuntimeEnvironment } from "@/config/runtime";
 
 import { demoReceipts, findDemoResource, findDemoSeller } from "@/fixtures/lumenbazaar";
@@ -232,6 +241,129 @@ export function buildPaymentRequirement(resource: Resource): ResourcePaymentSumm
     payTo: resource.payTo,
     resourceId: resource.id
   };
+}
+
+/** Cleans validated public text before it is used in canonical metadata. */
+export function sanitizePublicMetadataText(value: string, maxLength = 160): string {
+  const cleaned = value
+    .replace(/[\u0000-\u001f\u007f]+/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+
+  if (cleaned.length <= maxLength) return cleaned;
+  return `${cleaned.slice(0, Math.max(0, maxLength - 1)).trimEnd()}…`;
+}
+
+/**
+ * Builds the deterministic canonical URL for a public resource route. Only the
+ * resource path is used, so tracking and transient query parameters are
+ * excluded by construction.
+ */
+export function buildCanonicalResourceUrl(resourceId: string, origin: string): string {
+  const base = new URL(origin);
+  if (base.protocol !== "http:" && base.protocol !== "https:") {
+    throw new Error("Canonical metadata origin must use HTTP or HTTPS.");
+  }
+
+  return new URL(`/resources/${encodeURIComponent(resourceId)}`, base).toString();
+}
+
+export function getMetadataOrigin(): string {
+  const configured = process.env.NEXT_PUBLIC_SITE_URL?.trim();
+  if (configured) {
+    try {
+      const parsed = new URL(configured);
+      if (parsed.protocol === "http:" || parsed.protocol === "https:") {
+        return parsed.origin;
+      }
+    } catch {
+      // Fall through to the local default below.
+    }
+  }
+  return "http://localhost:3000";
+}
+
+export type ResourceMetadataInput = {
+  origin?: string;
+  resource: Resource | null | undefined;
+  resourceId: string;
+};
+
+/**
+ * Generates canonical Open Graph and social metadata from validated public
+ * fields. Unavailable, inactive, malformed, or unverified resources get a
+ * neutral fallback that makes no active or verified claim.
+ */
+export function buildResourceMetadata({
+  origin = getMetadataOrigin(),
+  resource,
+  resourceId
+}: ResourceMetadataInput): Metadata {
+  const canonical = buildCanonicalResourceUrl(resourceId, origin);
+  const parsed = resource == null ? null : resourceSchema.safeParse(resource);
+  const publicResource = parsed?.success && parsed.data.status === "active" ? parsed.data : null;
+
+  if (publicResource === null) {
+    const title = "Resource unavailable | LumenBazaar";
+    const description = "This resource is unavailable or could not be verified.";
+    return {
+      alternates: { canonical },
+      description,
+      openGraph: {
+        description,
+        siteName: "LumenBazaar",
+        title,
+        type: "website",
+        url: canonical
+      },
+      robots: { follow: true, index: false },
+      title,
+      twitter: { card: "summary", description, title }
+    };
+  }
+
+  const name = sanitizePublicMetadataText(publicResource.name, 80) || "Resource";
+  const description =
+    sanitizePublicMetadataText(publicResource.description, 160) ||
+    "Inspect payment terms and endpoint details for this Stellar x402 resource.";
+  const title = `${name} | LumenBazaar`;
+
+  return {
+    alternates: { canonical },
+    description,
+    openGraph: {
+      description,
+      siteName: "LumenBazaar",
+      title,
+      type: "website",
+      url: canonical
+    },
+    title,
+    twitter: { card: "summary", description, title }
+  };
+}
+
+type PublicMetadataClient = Pick<LumenBazaarApiClient, "getResource">;
+
+/**
+ * Loads the single public resource used for route metadata. Failures return
+ * null so the route renders the neutral fallback instead of stale or guessed
+ * data.
+ */
+export async function loadPublicResourceForMetadata(
+  resourceId: string,
+  client: PublicMetadataClient = apiClient,
+  mode: RuntimeEnvironment = currentRuntimeMode()
+): Promise<Resource | null> {
+  if (isDemoMode(mode)) {
+    return findDemoResource(resourceId) ?? null;
+  }
+
+  try {
+    return await client.getResource(resourceId);
+  } catch {
+    return null;
+  }
 }
 
 function buildDemoAvailabilityHistory(resourceId: string): ResourceAvailabilityHistory {

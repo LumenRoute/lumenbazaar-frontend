@@ -11,12 +11,14 @@ import {
 import { ResourceWizardPublish } from "./resource-wizard-publish";
 
 const mocks = vi.hoisted(() => ({
+  checkResourceReachability: vi.fn(),
   createResource: vi.fn(),
   validateResource: vi.fn()
 }));
 
 vi.mock("@/services/api/client", () => ({
   apiClient: {
+    checkResourceReachability: mocks.checkResourceReachability,
     createResource: mocks.createResource,
     validateResource: mocks.validateResource
   }
@@ -44,6 +46,7 @@ function completeDraft(): ResourceDraft {
 }
 
 beforeEach(() => {
+  mocks.checkResourceReachability.mockReset();
   mocks.createResource.mockReset();
   mocks.validateResource.mockReset();
   mocks.createResource.mockResolvedValue({});
@@ -83,5 +86,99 @@ describe("ResourceWizardPublish preview", () => {
     expect(await screen.findByText("USDC")).toBeInTheDocument();
     expect(screen.getByText("0")).toBeInTheDocument();
     expect(screen.getAllByText("Not included").length).toBeGreaterThan(0);
+  });
+});
+
+describe("pre-publish endpoint reachability check", () => {
+  it("runs only on request and reports a reachable result with reason code and freshness", async () => {
+    mocks.checkResourceReachability.mockResolvedValue({
+      checkedAt: new Date().toISOString(),
+      reachable: true,
+      reasonCode: "OK"
+    });
+    const user = userEvent.setup();
+
+    render(<ResourceWizardPublish draft={completeDraft()} onPrev={vi.fn()} sellerId="seller_1" />);
+    expect(await screen.findByText("Resource is valid and ready to publish")).toBeInTheDocument();
+    expect(mocks.checkResourceReachability).not.toHaveBeenCalled();
+
+    await user.click(screen.getByRole("button", { name: "Check endpoint reachability" }));
+
+    expect(await screen.findByText("Reachable")).toBeInTheDocument();
+    expect(screen.getByText("OK")).toBeInTheDocument();
+    expect(screen.getByText(/Valid for \d+ more minute/)).toBeInTheDocument();
+    expect(screen.getByText(/The endpoint responded to the safe probe/)).toBeInTheDocument();
+    expect(mocks.checkResourceReachability).toHaveBeenCalledWith({
+      network: "stellar:testnet",
+      routeTemplate: "/weather/{city}",
+      type: "http",
+      url: "https://example.test/weather"
+    });
+    expect(mocks.createResource).not.toHaveBeenCalled();
+  });
+
+  it("blocks publication for hard policy failures", async () => {
+    mocks.checkResourceReachability.mockResolvedValue({
+      checkedAt: new Date().toISOString(),
+      reachable: false,
+      reasonCode: "POLICY_PRIVATE_ADDRESS"
+    });
+    const user = userEvent.setup();
+
+    render(<ResourceWizardPublish draft={completeDraft()} onPrev={vi.fn()} sellerId="seller_1" />);
+    await screen.findByText("Resource is valid and ready to publish");
+    await user.click(screen.getByRole("button", { name: "Check endpoint reachability" }));
+
+    expect(await screen.findByText("Private address blocked")).toBeInTheDocument();
+    expect(screen.getByText(/Publishing is blocked until a fresh check passes/)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Publish resource" })).toBeDisabled();
+  });
+
+  it("classifies transient failures separately and gives retry guidance", async () => {
+    mocks.checkResourceReachability.mockResolvedValue({
+      checkedAt: new Date().toISOString(),
+      reachable: false,
+      reasonCode: "TIMEOUT"
+    });
+    const user = userEvent.setup();
+
+    render(<ResourceWizardPublish draft={completeDraft()} onPrev={vi.fn()} sellerId="seller_1" />);
+    await screen.findByText("Resource is valid and ready to publish");
+    await user.click(screen.getByRole("button", { name: "Check endpoint reachability" }));
+
+    expect(await screen.findByText("Timed out")).toBeInTheDocument();
+    expect(screen.getByText(/Retry after checking its availability/)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Publish resource" })).toBeEnabled();
+  });
+
+  it("treats unknown reason codes as blocking and never reuses expired results", async () => {
+    mocks.checkResourceReachability.mockResolvedValueOnce({
+      checkedAt: new Date().toISOString(),
+      reachable: false,
+      reasonCode: "SOMETHING_NEW"
+    });
+    const user = userEvent.setup();
+    const { unmount } = render(
+      <ResourceWizardPublish draft={completeDraft()} onPrev={vi.fn()} sellerId="seller_1" />
+    );
+    await screen.findByText("Resource is valid and ready to publish");
+    await user.click(screen.getByRole("button", { name: "Check endpoint reachability" }));
+
+    expect(await screen.findByText("Unknown probe result")).toBeInTheDocument();
+    expect(screen.getByText("UNKNOWN_REASON")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Publish resource" })).toBeDisabled();
+    unmount();
+
+    mocks.checkResourceReachability.mockResolvedValueOnce({
+      checkedAt: new Date(Date.now() - 10 * 60 * 1000).toISOString(),
+      reachable: true,
+      reasonCode: "OK"
+    });
+    render(<ResourceWizardPublish draft={completeDraft()} onPrev={vi.fn()} sellerId="seller_1" />);
+    await screen.findByText("Resource is valid and ready to publish");
+    await user.click(screen.getByRole("button", { name: "Check endpoint reachability" }));
+
+    expect(await screen.findByText(/Result expired\. Run the check again/)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Publish resource" })).toBeDisabled();
   });
 });

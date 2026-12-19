@@ -1,5 +1,8 @@
 import { QueryClient } from "@tanstack/react-query";
 
+import { browserVisibility, type PollVisibility } from "@/services/polling";
+import { isTerminalPaymentStatus } from "@/services/payments";
+
 export function createQueryClient() {
   return new QueryClient({
     defaultOptions: {
@@ -12,12 +15,163 @@ export function createQueryClient() {
         retry: false
       },
       queries: {
+        refetchIntervalInBackground: false,
         refetchOnWindowFocus: false,
         retry: 1,
         staleTime: 30_000
       }
     }
   });
+}
+
+export type PollingQueryKind = "background" | "payment";
+
+const BACKGROUND_QUERY_ROOTS = new Set([
+  "comparison",
+  "conformance",
+  "dashboard",
+  "health",
+  "networkStatus",
+  "networks",
+  "operators",
+  "resources",
+  "search",
+  "sellers",
+  "settlement-trends",
+  "supported"
+]);
+
+const PAYMENT_QUERY_ROOTS = new Set(["receipt", "receipts", "sellerPayments", "transactions"]);
+
+/** Classifies a query key for hidden-tab polling decisions. */
+export function classifyPollingQueryKey(key: readonly unknown[]): PollingQueryKind | null {
+  const root = typeof key[0] === "string" ? key[0] : "";
+  if (BACKGROUND_QUERY_ROOTS.has(root)) return "background";
+  if (PAYMENT_QUERY_ROOTS.has(root)) return "payment";
+  return null;
+}
+
+type PollableQueryLike = {
+  queryKey: readonly unknown[];
+  state: { data: unknown };
+};
+
+function isTerminalPaymentData(data: unknown): boolean {
+  if (data === null || typeof data !== "object") return false;
+  if (Array.isArray(data)) return data.length > 0 && data.every((item) => isTerminalPaymentData(item));
+  const record = data as Record<string, unknown>;
+  if (typeof record.status === "string" && isTerminalPaymentStatus(record.status)) return true;
+  if (Array.isArray(record.items) && record.items.length > 0) {
+    return record.items.every((item) => isTerminalPaymentData(item));
+  }
+  return false;
+}
+
+export function isResumablePollingQuery(query: PollableQueryLike): boolean {
+  const kind = classifyPollingQueryKey(query.queryKey);
+  if (kind === null) return false;
+  if (kind === "payment" && isTerminalPaymentData(query.state.data)) return false;
+  return true;
+}
+
+export const RESUME_JITTER_BASE_MS = 250;
+export const RESUME_JITTER_MAX_MS = 1_000;
+
+/** Resumption delay with bounded jitter to avoid request bursts after resume. */
+export function resumeDelayWithJitter(
+  random: () => number = Math.random,
+  baseMs: number = RESUME_JITTER_BASE_MS,
+  maxMs: number = RESUME_JITTER_MAX_MS
+) {
+  const value = Math.min(Math.max(random(), 0), 1);
+  return Math.round(baseMs + value * (maxMs - baseMs));
+}
+
+type VisibilityPollingOptions = {
+  visibility?: PollVisibility | undefined;
+  random?: () => number;
+  setTimer?: (callback: () => void, delayMs: number) => ReturnType<typeof setTimeout>;
+  clearTimer?: (timer: ReturnType<typeof setTimeout>) => void;
+};
+
+export type VisibilityPollingHandle = {
+  dispose: () => void;
+};
+
+/**
+ * Pauses approved background polling while the tab is hidden. When the tab
+ * becomes visible again, one jittered timer refreshes only stale, non-terminal
+ * pollable queries. Visibility changes never create duplicate timers, and
+ * disposing the handle (route unmount) clears the timer and listener.
+ */
+export function installVisibilityPolling(
+  queryClient: QueryClient,
+  options: VisibilityPollingOptions = {}
+): VisibilityPollingHandle {
+  const visibility = options.visibility ?? browserVisibility();
+  if (visibility === undefined) {
+    return { dispose: () => undefined };
+  }
+
+  const random = options.random ?? Math.random;
+  const setTimer = options.setTimer ?? ((callback, delayMs) => setTimeout(callback, delayMs));
+  const clearTimer = options.clearTimer ?? ((timer) => clearTimeout(timer));
+  let hidden = visibility.isHidden();
+  let timer: ReturnType<typeof setTimeout> | null = null;
+  let disposed = false;
+
+  const clearResumeTimer = () => {
+    if (timer !== null) {
+      clearTimer(timer);
+      timer = null;
+    }
+  };
+
+  const cancelBackgroundQueries = () => {
+    void queryClient.cancelQueries({
+      predicate: (query) => classifyPollingQueryKey(query.queryKey) === "background"
+    });
+  };
+
+  const scheduleResume = () => {
+    if (disposed || hidden || timer !== null) return;
+    timer = setTimer(() => {
+      timer = null;
+      if (disposed || hidden) return;
+      void queryClient.refetchQueries({
+        predicate: (query) => isResumablePollingQuery(query),
+        stale: true
+      });
+    }, resumeDelayWithJitter(random));
+  };
+
+  const handleVisibilityChange = () => {
+    if (disposed) return;
+    const nextHidden = visibility.isHidden();
+    if (nextHidden) {
+      hidden = true;
+      clearResumeTimer();
+      cancelBackgroundQueries();
+      return;
+    }
+    if (!hidden) return;
+    hidden = false;
+    scheduleResume();
+  };
+
+  const unsubscribe = visibility.subscribe(handleVisibilityChange);
+  if (hidden) {
+    cancelBackgroundQueries();
+  }
+
+  return {
+    dispose: () => {
+      if (disposed) return;
+      disposed = true;
+      clearResumeTimer();
+      unsubscribe();
+    }
+  };
 }
 
 export function getQueryObserverLeakCount(queryClient: QueryClient): number {
