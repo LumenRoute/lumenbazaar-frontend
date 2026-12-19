@@ -13,7 +13,11 @@ import { isDemoMode, type RuntimeEnvironment } from "@/config/runtime";
 
 import { demoReceipts, findDemoResource, findDemoSeller } from "@/fixtures/lumenbazaar";
 import { currentRuntimeMode } from "@/services/runtime-mode";
-import { loadSavedResourceSnapshot, saveSavedResourceSnapshot, type SavedResourceSnapshot } from "./bookmarks";
+import {
+  loadSavedResourceSnapshot,
+  saveSavedResourceSnapshot,
+  type SavedResourceSnapshot
+} from "./bookmarks";
 import { resourceHealth } from "./resource-health";
 
 export type ResourceDetailSnapshot = {
@@ -31,7 +35,7 @@ export type ResourceDetailSnapshot = {
     availabilityChanged: boolean;
     hasChanges: boolean;
     baseline: SavedResourceSnapshot;
-};
+  };
 };
 
 export type ResourceDetailError =
@@ -40,7 +44,10 @@ export type ResourceDetailError =
   | { code: "INVALID_RESPONSE"; message: string; requestId?: string }
   | { code: "UNKNOWN_ERROR"; message: string; requestId?: string };
 
-type ResourceDetailClient = Pick<LumenBazaarApiClient, "getResource" | "getResourceAvailabilityHistory">;
+type ResourceDetailClient = Pick<
+  LumenBazaarApiClient,
+  "getResource" | "getResourceAvailabilityHistory"
+>;
 
 /**
  * Loads resource detail from the configured backend.
@@ -66,17 +73,17 @@ export async function loadResourceDetail(
     const resource = findDemoResource(resourceId);
 
     if (resource === undefined) {
-      throw normalizeResourceDetailError(
-        new Error("RESOURCE_NOT_FOUND"),
-        undefined
-      );
+      throw normalizeResourceDetailError(new Error("RESOURCE_NOT_FOUND"), undefined);
     }
 
     const currentSnap: SavedResourceSnapshot = {
       price: resource.amount,
       asset: `${resource.assetCode}:${resource.assetIssuer}`,
       endpoint: resource.url,
-      schema: JSON.stringify({ inputSchema: resource.inputSchema, outputSchema: resource.outputSchema }),
+      schema: JSON.stringify({
+        inputSchema: resource.inputSchema,
+        outputSchema: resource.outputSchema
+      }),
       availability: resourceHealth(resource).availability.label,
       capturedAt: Date.now()
     };
@@ -89,7 +96,8 @@ export async function loadResourceDetail(
       const endpointChanged = existingBaseline.endpoint !== currentSnap.endpoint;
       const schemaChanged = existingBaseline.schema !== currentSnap.schema;
       const availabilityChanged = existingBaseline.availability !== currentSnap.availability;
-      const hasChanges = priceChanged || assetChanged || endpointChanged || schemaChanged || availabilityChanged;
+      const hasChanges =
+        priceChanged || assetChanged || endpointChanged || schemaChanged || availabilityChanged;
       changeSummary = {
         priceChanged,
         assetChanged,
@@ -117,14 +125,18 @@ export async function loadResourceDetail(
   try {
     const [resource, availabilityHistory] = await Promise.all([
       client.getResource(resourceId),
-      client.getResourceAvailabilityHistory?.(resourceId).catch(() => undefined) ?? Promise.resolve(undefined)
+      client.getResourceAvailabilityHistory?.(resourceId).catch(() => undefined) ??
+        Promise.resolve(undefined)
     ]);
 
     const currentSnap: SavedResourceSnapshot = {
       price: resource.amount,
       asset: `${resource.assetCode}:${resource.assetIssuer}`,
       endpoint: resource.url,
-      schema: JSON.stringify({ inputSchema: resource.inputSchema, outputSchema: resource.outputSchema }),
+      schema: JSON.stringify({
+        inputSchema: resource.inputSchema,
+        outputSchema: resource.outputSchema
+      }),
       availability: resourceHealth(resource).availability.label,
       capturedAt: Date.now()
     };
@@ -137,7 +149,8 @@ export async function loadResourceDetail(
       const endpointChanged = existingBaseline.endpoint !== currentSnap.endpoint;
       const schemaChanged = existingBaseline.schema !== currentSnap.schema;
       const availabilityChanged = existingBaseline.availability !== currentSnap.availability;
-      const hasChanges = priceChanged || assetChanged || endpointChanged || schemaChanged || availabilityChanged;
+      const hasChanges =
+        priceChanged || assetChanged || endpointChanged || schemaChanged || availabilityChanged;
       changeSummary = {
         priceChanged,
         assetChanged,
@@ -160,7 +173,10 @@ export async function loadResourceDetail(
       changeSummary
     };
   } catch (error) {
-    throw normalizeResourceDetailError(error, isApiClientError(error) ? error.requestId : undefined);
+    throw normalizeResourceDetailError(
+      error,
+      isApiClientError(error) ? error.requestId : undefined
+    );
   }
 }
 
@@ -168,10 +184,7 @@ export async function loadResourceDetail(
  * Normalizes API errors to typed ResourceDetailError.
  * Distinguishes between 404 (not found), 503 (service unavailable), and other errors.
  */
-function normalizeResourceDetailError(
-  error: unknown,
-  requestId?: string
-): ResourceDetailError {
+function normalizeResourceDetailError(error: unknown, requestId?: string): ResourceDetailError {
   // Check if it's an ApiClientError with specific codes
   if (isApiClientError(error)) {
     if (error.code === "RESOURCE_NOT_FOUND" || error.status === 404) {

@@ -583,80 +583,112 @@ export function TransactionDashboard() {
                   role="region"
                   tabIndex={0}
                 >
-                <table
-                  aria-describedby="transaction-table-summary"
-                  className="w-full min-w-[980px] text-left text-sm"
-                >
-                  <caption className="sr-only">
-                    Payment activity transactions: {summaryText}
-                  </caption>
-                  <thead className="text-xs uppercase text-slate-500">
-                    <tr>
-                      {visibleColumns.includes("attempt") && (
-                        <th className="px-3 py-2 font-medium" id="transaction-head-attempt" scope="col">
-                          Attempt
-                        </th>
-                      )}
-                      {visibleColumns.includes("seller") && (
-                        <th className="px-3 py-2 font-medium" id="transaction-head-seller" scope="col">
-                          Seller
-                        </th>
-                      )}
-                      {visibleColumns.includes("resource") && (
-                        <th className="px-3 py-2 font-medium" id="transaction-head-resource" scope="col">
-                          Resource
-                        </th>
-                      )}
-                      {visibleColumns.includes("status") && (
-                        <th className="px-3 py-2 font-medium" id="transaction-head-status" scope="col">
-                          Status
-                        </th>
-                      )}
-                      {visibleColumns.includes("amount") && (
-                        <th className="px-3 py-2 font-medium" id="transaction-head-amount" scope="col">
-                          Amount
-                        </th>
-                      )}
-                      {visibleColumns.includes("created") && (
-                        <th className="px-3 py-2 font-medium" id="transaction-head-created" scope="col">
-                          Created
-                        </th>
-                      )}
-                      {visibleColumns.includes("failure") && (
-                        <th className="px-3 py-2 font-medium" id="transaction-head-failure" scope="col">
-                          Failure
-                        </th>
-                      )}
-                      {visibleColumns.includes("evidence") && (
-                        <th className="px-3 py-2 font-medium" id="transaction-head-evidence" scope="col">
-                          Evidence
-                        </th>
-                      )}
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-slate-200">
-                    {paginatedActivity.map((item) => {
-                      const session = item.receipt?.correlationId;
-                      const retry = session
-                        ? paginatedActivity.find(
-                            (candidate) =>
-                              candidate.attempt.id !== item.attempt.id &&
-                              candidate.receipt?.correlationId === session
-                          )
-                        : undefined;
-                      return (
-                        <TransactionRow
-                          activity={item}
-                          compareWith={retry}
-                          key={item.attempt.id}
-                          onCompare={(other) => setComparison([item, other])}
-                          onOpenTransaction={handleOpenTransaction}
-                          visibleColumns={visibleColumns}
-                        />
-                      );
-                    })}
-                  </tbody>
-                </table>
+                  <table
+                    aria-describedby="transaction-table-summary"
+                    className="w-full min-w-[980px] text-left text-sm"
+                  >
+                    <caption className="sr-only">
+                      Payment activity transactions: {summaryText}
+                    </caption>
+                    <thead className="text-xs uppercase text-slate-500">
+                      <tr>
+                        {visibleColumns.includes("attempt") && (
+                          <th
+                            className="px-3 py-2 font-medium"
+                            id="transaction-head-attempt"
+                            scope="col"
+                          >
+                            Attempt
+                          </th>
+                        )}
+                        {visibleColumns.includes("seller") && (
+                          <th
+                            className="px-3 py-2 font-medium"
+                            id="transaction-head-seller"
+                            scope="col"
+                          >
+                            Seller
+                          </th>
+                        )}
+                        {visibleColumns.includes("resource") && (
+                          <th
+                            className="px-3 py-2 font-medium"
+                            id="transaction-head-resource"
+                            scope="col"
+                          >
+                            Resource
+                          </th>
+                        )}
+                        {visibleColumns.includes("status") && (
+                          <th
+                            className="px-3 py-2 font-medium"
+                            id="transaction-head-status"
+                            scope="col"
+                          >
+                            Status
+                          </th>
+                        )}
+                        {visibleColumns.includes("amount") && (
+                          <th
+                            className="px-3 py-2 font-medium"
+                            id="transaction-head-amount"
+                            scope="col"
+                          >
+                            Amount
+                          </th>
+                        )}
+                        {visibleColumns.includes("created") && (
+                          <th
+                            className="px-3 py-2 font-medium"
+                            id="transaction-head-created"
+                            scope="col"
+                          >
+                            Created
+                          </th>
+                        )}
+                        {visibleColumns.includes("failure") && (
+                          <th
+                            className="px-3 py-2 font-medium"
+                            id="transaction-head-failure"
+                            scope="col"
+                          >
+                            Failure
+                          </th>
+                        )}
+                        {visibleColumns.includes("evidence") && (
+                          <th
+                            className="px-3 py-2 font-medium"
+                            id="transaction-head-evidence"
+                            scope="col"
+                          >
+                            Evidence
+                          </th>
+                        )}
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-200">
+                      {paginatedActivity.map((item) => {
+                        const session = item.receipt?.correlationId;
+                        const retry = session
+                          ? paginatedActivity.find(
+                              (candidate) =>
+                                candidate.attempt.id !== item.attempt.id &&
+                                candidate.receipt?.correlationId === session
+                            )
+                          : undefined;
+                        return (
+                          <TransactionRow
+                            activity={item}
+                            compareWith={retry}
+                            key={item.attempt.id}
+                            onCompare={(other) => setComparison([item, other])}
+                            onOpenTransaction={handleOpenTransaction}
+                            visibleColumns={visibleColumns}
+                          />
+                        );
+                      })}
+                    </tbody>
+                  </table>
                 </div>
               </CardBody>
 

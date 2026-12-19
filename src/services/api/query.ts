@@ -58,7 +58,8 @@ type PollableQueryLike = {
 
 function isTerminalPaymentData(data: unknown): boolean {
   if (data === null || typeof data !== "object") return false;
-  if (Array.isArray(data)) return data.length > 0 && data.every((item) => isTerminalPaymentData(item));
+  if (Array.isArray(data))
+    return data.length > 0 && data.every((item) => isTerminalPaymentData(item));
   const record = data as Record<string, unknown>;
   if (typeof record.status === "string" && isTerminalPaymentStatus(record.status)) return true;
   if (Array.isArray(record.items) && record.items.length > 0) {
@@ -178,8 +179,8 @@ export function getQueryObserverLeakCount(queryClient: QueryClient): number {
   const cache = queryClient.getQueryCache();
   let totalListeners = 0;
   for (const query of cache.getAll()) {
-    // @ts-expect-error internal listeners count or observer count
-    if (typeof query.getObserversCount === "function") {
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    if (typeof (query as any).getObserversCount === "function") {
       totalListeners += query.getObserversCount();
     }
   }
@@ -195,8 +196,10 @@ export const queryKeys = {
   networks: (networkId: string) => ["networks", networkId] as const,
   networkStatus: ["network-status"] as const,
   operators: ["operators"] as const,
-  resources: (filters: Record<string, unknown>, networkId?: string) => ["resources", networkId, filters] as const,
-  search: (filters: Record<string, unknown>, networkId?: string) => ["search", networkId, filters] as const,
+  resources: (filters: Record<string, unknown>, networkId?: string) =>
+    ["resources", networkId, filters] as const,
+  search: (filters: Record<string, unknown>, networkId?: string) =>
+    ["search", networkId, filters] as const,
   sellers: ["sellers"] as const,
   supported: ["supported"] as const,
   // Cursor-paginated queries
@@ -206,6 +209,10 @@ export const queryKeys = {
     cursor?: string,
     direction?: "forward" | "backward"
   ) => ["transactions", networkId, filters, cursor, direction] as const,
-  sellerPayments: (sellerId: string, networkId: string, cursor?: string, direction?: "forward" | "backward") =>
-    ["sellerPayments", networkId, sellerId, cursor, direction] as const
+  sellerPayments: (
+    sellerId: string,
+    networkId: string,
+    cursor?: string,
+    direction?: "forward" | "backward"
+  ) => ["sellerPayments", networkId, sellerId, cursor, direction] as const
 };

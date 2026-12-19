@@ -130,7 +130,9 @@ describe("pre-publish endpoint reachability check", () => {
     await user.click(screen.getByRole("button", { name: "Check endpoint reachability" }));
 
     expect(await screen.findByText("Private address blocked")).toBeInTheDocument();
-    expect(screen.getByText(/Publishing is blocked until a fresh check passes/)).toBeInTheDocument();
+    expect(
+      screen.getByText(/Publishing is blocked until a fresh check passes/)
+    ).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Publish resource" })).toBeDisabled();
   });
 

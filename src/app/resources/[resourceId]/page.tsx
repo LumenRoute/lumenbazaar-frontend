@@ -2,10 +2,7 @@ import type { Metadata } from "next";
 
 import { PageHeader } from "@/components/layout/page-header";
 import { ResourceDetailPage as ResourceDetailClientPage } from "@/components/resources/resource-detail-page";
-import {
-  buildResourceMetadata,
-  loadPublicResourceForMetadata
-} from "@/services/resource-detail";
+import { buildResourceMetadata, loadPublicResourceForMetadata } from "@/services/resource-detail";
 
 type ResourceRouteProps = {
   params: Promise<{ resourceId: string }>;

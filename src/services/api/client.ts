@@ -5,6 +5,7 @@ import type { NetworkId } from "@/config/networks";
 
 import {
   apiFailureSchema,
+  capabilityDocumentSchema,
   conformanceRunSchema,
   conformanceRunsSchema,
   createResourceInputSchema,
@@ -280,9 +281,7 @@ export class LumenBazaarApiClient {
    * Only public target fields are sent; credentials, headers, and payment
    * payloads are never included.
    */
-  checkResourceReachability(
-    input: ReachabilityProbeInput
-  ): Promise<EndpointReachabilityResult> {
+  checkResourceReachability(input: ReachabilityProbeInput): Promise<EndpointReachabilityResult> {
     return this.request("/v1/discovery/reachability-probe", {
       body: reachabilityProbeInputSchema.parse(input),
       method: "POST",

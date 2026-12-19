@@ -181,7 +181,11 @@ export function resolveLocalRef(ref: string, document: Record<string, unknown>):
   return current;
 }
 
-export function resolveSchemaRefs(schema: unknown, document: Record<string, unknown>, seen = new Set<unknown>()): JsonObject {
+export function resolveSchemaRefs(
+  schema: unknown,
+  document: Record<string, unknown>,
+  seen = new Set<unknown>()
+): JsonObject {
   if (typeof schema !== "object" || schema === null) {
     return { type: "object" };
   }
@@ -214,9 +218,7 @@ export function resolveSchemaRefs(schema: unknown, document: Record<string, unkn
       result["items"] = resolveSchemaRefs(value, document, seen);
     } else if (Array.isArray(value)) {
       result[key] = value.map((item) =>
-        typeof item === "object" && item !== null
-          ? resolveSchemaRefs(item, document, seen)
-          : item
+        typeof item === "object" && item !== null ? resolveSchemaRefs(item, document, seen) : item
       );
     } else if (value && typeof value === "object") {
       result[key] = resolveSchemaRefs(value, document, seen);
@@ -313,7 +315,8 @@ export function parseOpenApiDocument(raw: string): OpenApiOperationSummary[] {
             name: paramObj["name"],
             in: typeof paramObj["in"] === "string" ? paramObj["in"] : "query",
             required: Boolean(paramObj["required"]),
-            description: typeof paramObj["description"] === "string" ? paramObj["description"] : undefined,
+            description:
+              typeof paramObj["description"] === "string" ? paramObj["description"] : undefined,
             schema: paramObj["schema"] ? resolveSchemaRefs(paramObj["schema"], doc) : undefined
           });
         }
@@ -360,7 +363,10 @@ export function parseOpenApiDocument(raw: string): OpenApiOperationSummary[] {
   }
 
   if (operations.length === 0) {
-    throw new OpenApiImportError("NO_OPERATIONS", "No valid operations found in the OpenAPI document.");
+    throw new OpenApiImportError(
+      "NO_OPERATIONS",
+      "No valid operations found in the OpenAPI document."
+    );
   }
 
   return operations;
@@ -369,7 +375,11 @@ export function parseOpenApiDocument(raw: string): OpenApiOperationSummary[] {
 /**
  * Maps an extracted OpenAPI operation into resource draft fields.
  */
-export function applyOperationToDraft(draft: ResourceDraft, operation: OpenApiOperationSummary, baseUrl = ""): ResourceDraft {
+export function applyOperationToDraft(
+  draft: ResourceDraft,
+  operation: OpenApiOperationSummary,
+  baseUrl = ""
+): ResourceDraft {
   const name = operation.summary || operation.operationId;
   const description = operation.description || `Operation ${operation.method} ${operation.path}`;
 
@@ -378,7 +388,10 @@ export function applyOperationToDraft(draft: ResourceDraft, operation: OpenApiOp
   const inputRequired: string[] = [];
 
   for (const param of operation.parameters) {
-    inputProperties[param.name] = param.schema || { type: "string", description: param.description };
+    inputProperties[param.name] = param.schema || {
+      type: "string",
+      description: param.description
+    };
     if (param.required) {
       inputRequired.push(param.name);
     }
@@ -606,8 +619,12 @@ export function duplicateResourceToDraft(resource: Resource): ResourceDraft {
     assetIssuer: resource.assetIssuer,
     amount: resource.amount,
     payTo: resource.payTo,
-    inputSchema: resource.inputSchema ? JSON.parse(JSON.stringify(resource.inputSchema)) : undefined,
-    outputSchema: resource.outputSchema ? JSON.parse(JSON.stringify(resource.outputSchema)) : undefined,
+    inputSchema: resource.inputSchema
+      ? JSON.parse(JSON.stringify(resource.inputSchema))
+      : undefined,
+    outputSchema: resource.outputSchema
+      ? JSON.parse(JSON.stringify(resource.outputSchema))
+      : undefined,
     extensions: resource.extensions ? JSON.parse(JSON.stringify(resource.extensions)) : undefined,
     createdAt: now,
     updatedAt: now,
@@ -830,7 +847,8 @@ const reachabilityRules: Record<string, ReachabilityClassificationRule> = {
   TLS_CERT_INVALID: {
     blocksPublish: true,
     classification: "tls_failure",
-    guidance: "Replace the endpoint certificate with a valid trusted certificate before publishing.",
+    guidance:
+      "Replace the endpoint certificate with a valid trusted certificate before publishing.",
     label: "TLS certificate invalid"
   },
   TLS_HOSTNAME_MISMATCH: {
@@ -848,7 +866,8 @@ const reachabilityRules: Record<string, ReachabilityClassificationRule> = {
   POLICY_ROBOTS_DENIED: {
     blocksPublish: true,
     classification: "policy_failure",
-    guidance: "The endpoint policy denies automated probes. Remove the policy block before publishing.",
+    guidance:
+      "The endpoint policy denies automated probes. Remove the policy block before publishing.",
     label: "Policy blocked"
   },
   POLICY_PRIVATE_ADDRESS: {
@@ -860,7 +879,8 @@ const reachabilityRules: Record<string, ReachabilityClassificationRule> = {
   POLICY_REDIRECT_NOT_ALLOWED: {
     blocksPublish: true,
     classification: "policy_failure",
-    guidance: "The endpoint redirects to a disallowed target. Use the final public URL before publishing.",
+    guidance:
+      "The endpoint redirects to a disallowed target. Use the final public URL before publishing.",
     label: "Redirect blocked"
   },
   UNSUPPORTED_TARGET: {
@@ -922,5 +942,10 @@ export function reachabilityPayloadSignature(input: {
   type: string;
   url: string;
 }) {
-  return JSON.stringify([input.type, input.url.trim(), input.routeTemplate.trim(), input.network ?? ""]);
+  return JSON.stringify([
+    input.type,
+    input.url.trim(),
+    input.routeTemplate.trim(),
+    input.network ?? ""
+  ]);
 }

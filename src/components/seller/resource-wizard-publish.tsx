@@ -16,10 +16,7 @@ import {
   reachabilityPayloadSignature,
   type ResourceDraft
 } from "@/services/resource-creation";
-import type {
-  EndpointReachabilityResult,
-  ResourceValidationResult
-} from "@/services/api/schemas";
+import type { EndpointReachabilityResult, ResourceValidationResult } from "@/services/api/schemas";
 
 import { useSellerSession } from "./seller-session-provider";
 
@@ -109,7 +106,8 @@ export function ResourceWizardPublish({
   const reachabilityBlocksPublish =
     reachabilityAssessment !== null && reachabilityMatches && reachabilityAssessment.blocksPublish;
   const mustRecheckReachability =
-    reachability !== null && (reachabilityExpired || reachabilityStale || reachabilityBlocksPublish);
+    reachability !== null &&
+    (reachabilityExpired || reachabilityStale || reachabilityBlocksPublish);
 
   useEffect(() => {
     if (reachability === null) {
@@ -327,7 +325,8 @@ export function ResourceWizardPublish({
                     {reachabilityAssessment.classificationLabel}
                   </Badge>
                   <span className="text-xs text-slate-600">
-                    Reason code: <span className="font-mono">{reachabilityAssessment.reasonCode}</span>
+                    Reason code:{" "}
+                    <span className="font-mono">{reachabilityAssessment.reasonCode}</span>
                   </span>
                 </div>
                 <p className="text-xs text-slate-600">
