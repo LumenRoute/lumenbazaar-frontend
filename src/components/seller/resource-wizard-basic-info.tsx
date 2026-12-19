@@ -103,6 +103,11 @@ export function ResourceWizardBasicInfo({
             </span>
             <input
               type="text"
+              autoComplete="off"
+              name="resourceName"
+              spellCheck={false}
+              data-1p-ignore="true"
+              data-lpignore="true"
               placeholder="e.g., Paid Weather API"
               maxLength={120}
               value={draft.name}
@@ -144,6 +149,11 @@ export function ResourceWizardBasicInfo({
             </span>
             <input
               type="url"
+              autoComplete="off"
+              name="endpointUrl"
+              spellCheck={false}
+              data-1p-ignore="true"
+              data-lpignore="true"
               placeholder="https://example.com"
               value={draft.url}
               onChange={(e) => onUpdate({ url: e.target.value })}
@@ -164,6 +174,11 @@ export function ResourceWizardBasicInfo({
               <>
                 <input
                   type="text"
+                  autoComplete="off"
+                  name="routeTemplate"
+                  spellCheck={false}
+                  data-1p-ignore="true"
+                  data-lpignore="true"
                   placeholder="/weather/{city}"
                   value={draft.routeTemplate}
                   onChange={(e) => onUpdate({ routeTemplate: e.target.value })}
@@ -181,6 +196,11 @@ export function ResourceWizardBasicInfo({
               <>
                 <input
                   type="text"
+                  autoComplete="off"
+                  name="routeTemplate"
+                  spellCheck={false}
+                  data-1p-ignore="true"
+                  data-lpignore="true"
                   placeholder="mcp://server-name/tool-name"
                   value={draft.routeTemplate}
                   onChange={(e) => onUpdate({ routeTemplate: e.target.value })}

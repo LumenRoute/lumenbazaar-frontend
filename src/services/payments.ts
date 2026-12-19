@@ -344,9 +344,7 @@ export function confirmedReceiptLedger(
 
   const ledger = receipt.ledger;
 
-  return typeof ledger === "number" && Number.isInteger(ledger) && ledger > 0
-    ? ledger
-    : undefined;
+  return typeof ledger === "number" && Number.isInteger(ledger) && ledger > 0 ? ledger : undefined;
 }
 
 export function formatPaymentAmount(amount: string, assetCode: string) {
@@ -357,6 +355,93 @@ export function formatPaymentAmount(amount: string, assetCode: string) {
   }
 
   return `${amount} ${assetCode}`;
+}
+
+export type TokenAmountParseResult = { ok: true; value: string } | { ok: false; error: string };
+
+/**
+ * Parses user-entered token amounts without silently changing decimal meaning
+ * or precision. Both "." and "," act as explicit decimal separators. Grouping
+ * separators and mixed separators are rejected so ambiguous input never maps
+ * to a different amount.
+ */
+export function parseTokenAmount(raw: string, decimals: number = 7): TokenAmountParseResult {
+  const trimmed = raw.trim();
+
+  if (trimmed.length === 0) {
+    return { ok: false, error: "Amount is required" };
+  }
+
+  if (trimmed.includes(" ")) {
+    return {
+      ok: false,
+      error: "Amount must not include spaces or grouping separators"
+    };
+  }
+
+  if (trimmed.includes(".") && trimmed.includes(",")) {
+    return {
+      ok: false,
+      error:
+        "Amount is ambiguous: use either a period or a comma as the decimal separator, not both"
+    };
+  }
+
+  const separator = trimmed.includes(",") ? "," : ".";
+  const parts = trimmed.split(separator);
+
+  if (parts.length > 2) {
+    return {
+      ok: false,
+      error: "Amount is ambiguous: remove grouping separators and use one decimal separator"
+    };
+  }
+
+  const [whole = "", fraction = ""] = parts;
+
+  if (!/^\d+$/.test(whole) || (parts.length === 2 && !/^\d+$/.test(fraction))) {
+    return {
+      ok: false,
+      error: "Amount must be a positive decimal number"
+    };
+  }
+
+  const trimmedFraction = fraction.replace(/0+$/, "");
+  const safeDecimals = Math.max(0, Math.floor(decimals));
+
+  if (trimmedFraction.length > safeDecimals) {
+    return {
+      ok: false,
+      error: `Amount must be a positive decimal with at most ${safeDecimals} decimal places`
+    };
+  }
+
+  const normalizedWhole = whole.replace(/^0+(?=\d)/, "");
+  const normalized = trimmedFraction ? `${normalizedWhole}.${trimmedFraction}` : normalizedWhole;
+
+  if (/^0$/.test(normalized)) {
+    return { ok: false, error: "Amount must be greater than zero" };
+  }
+
+  return { ok: true, value: normalized };
+}
+
+/**
+ * Formats a canonical decimal string for display in a locale without rounding.
+ * Display formatting is separate from canonical input handling.
+ */
+export function formatTokenAmountForDisplay(
+  canonicalAmount: string,
+  locale: string = "en-US"
+): string {
+  const parsed = parseTokenAmount(canonicalAmount, 18);
+  if (!parsed.ok) return canonicalAmount;
+
+  const decimalSeparator =
+    new Intl.NumberFormat(locale).formatToParts(1.1).find((part) => part.type === "decimal")
+      ?.value ?? ".";
+
+  return parsed.value.replace(".", decimalSeparator);
 }
 
 /**
