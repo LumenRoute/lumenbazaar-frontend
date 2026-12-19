@@ -86,7 +86,8 @@
       "viem>ws": "8.23.0",
       "@walletconnect/jsonrpc-ws-connection>ws": "8.23.0",
       "@solana/rpc-subscriptions-channel-websocket>ws": "8.23.0",
-      "@trezor/websocket-client>ws": "8.23.0"
+      "@trezor/websocket-client>ws": "8.23.0",
+      "semver": "7.8.6"
     }
   }
 }
