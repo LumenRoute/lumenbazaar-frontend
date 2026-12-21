@@ -2,7 +2,8 @@ import type { ResourceDraft } from "@/services/resource-creation";
 import type { JsonValue } from "@/services/api/schemas";
 import { prettyJson } from "@/components/resources/schema-utils";
 
-export type MiddlewareFramework = "express" | "fastify" | "nextjs";
+
+export type MiddlewareFramework = "express" | "fastify" | "nextjs" | "curl" | "javascript";
 
 function getResourceMetadata(draft: ResourceDraft): string {
   const metadata: Record<string, JsonValue> = {
@@ -183,6 +184,33 @@ export const config = {
 };`;
 }
 
+export function generateCurlSnippet(draft: ResourceDraft): string {
+  const url = draft.url || "https://example.com";
+  const routeTemplate = draft.routeTemplate || "/";
+  const resolvedUrl = `${url.replace(/\/+$/, "")}${routeTemplate.startsWith("/") ? routeTemplate : `/${routeTemplate}`}`.replace(/\{([a-zA-Z_][a-zA-Z0-9_]*)\}/g, "$1_VALUE");
+
+  return `curl -X GET "${resolvedUrl}" \
+  -H "Accept: application/json" \
+  -H "PAYMENT-SIGNATURE: REPLACE_WITH_PAYMENT_SIGNATURE"`;
+}
+
+export function generateJavaScriptSnippet(draft: ResourceDraft): string {
+  const url = draft.url || "https://example.com";
+  const routeTemplate = draft.routeTemplate || "/";
+  const resolvedUrl = `${url.replace(/\/+$/, "")}${routeTemplate.startsWith("/") ? routeTemplate : `/${routeTemplate}`}`.replace(/\{([a-zA-Z_][a-zA-Z0-9_]*)\}/g, "$1_VALUE");
+
+  return `const response = await fetch("${resolvedUrl}", {
+  method: "GET",
+  headers: {
+    "Accept": "application/json",
+    "PAYMENT-SIGNATURE": "REPLACE_WITH_PAYMENT_SIGNATURE"
+  }
+});
+
+const data = await response.json();
+console.log(data);`;
+}
+
 export function generateSnippet(framework: MiddlewareFramework, draft: ResourceDraft): string {
   switch (framework) {
     case "express":
@@ -191,5 +219,9 @@ export function generateSnippet(framework: MiddlewareFramework, draft: ResourceD
       return generateFastifySnippet(draft);
     case "nextjs":
       return generateNextJsSnippet(draft);
+    case "curl":
+      return generateCurlSnippet(draft);
+    case "javascript":
+      return generateJavaScriptSnippet(draft);
   }
 }

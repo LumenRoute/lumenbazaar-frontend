@@ -1,7 +1,8 @@
 "use client";
 
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Ban, Copy, Eye, History, Pencil, RotateCcw } from "lucide-react";
+import { Ban, CheckSquare, Copy, Eye, History, Pencil, RotateCcw, Square } from "lucide-react";
+import { updateSellerResourcesStatus, type BulkResourceStatusOutcome } from "@/services/seller-dashboard";
 import Link from "next/link";
 import { useRef, useState } from "react";
 
@@ -70,6 +71,9 @@ export function SellerResourceList({ sellerId = "seller_atlas_weather" }: { sell
   const [error, setError] = useState<{ code: string; message: string } | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [ineligibleIds, setIneligibleIds] = useState<Set<string>>(new Set());
+const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
+  const [bulkDialog, setBulkDialog] = useState<ResourceStatus | null>(null);
+  const [bulkOutcome, setBulkOutcome] = useState<BulkResourceStatusOutcome | null>(null);
   const [rollbackDialog, setRollbackDialog] = useState<{
     resource: Resource;
     versions: ResourceVersion[];
@@ -80,6 +84,8 @@ export function SellerResourceList({ sellerId = "seller_atlas_weather" }: { sell
   const [rollbackError, setRollbackError] = useState<{ code: string; message: string } | null>(
     null
   );
+  const [impact, setImpact] = useState<ImpactPreviewState | null>(null);
+  const impactRequestRef = useRef(0);
   const emptyState = emptyStateForCollection("resources");
   const filters = { mode, sellerId, status };
   const {
@@ -143,6 +149,55 @@ export function SellerResourceList({ sellerId = "seller_atlas_weather" }: { sell
     setDialog(null);
     setError(null);
     setImpact(null);
+  }
+
+function toggleSelectAll() {
+    if (selectedIds.size === resources.length) {
+      setSelectedIds(new Set());
+    } else {
+      setSelectedIds(new Set(resources.map((r) => r.id)));
+    }
+  }
+
+  function toggleSelectResource(id: string) {
+    setSelectedIds((current) => {
+      const next = new Set(current);
+      if (next.has(id)) {
+        next.delete(id);
+      } else {
+        next.add(id);
+      }
+      return next;
+    });
+  }
+
+  async function submitBulkMutation(targetStatus: ResourceStatus) {
+    if (selectedIds.size === 0) return;
+    setPendingId("bulk");
+    setError(null);
+    try {
+      const outcome = await updateSellerResourcesStatus(
+        Array.from(selectedIds),
+        targetStatus,
+        sellerId,
+        mode
+      );
+      setBulkOutcome(outcome);
+      setBulkDialog(null);
+      setSelectedIds(new Set());
+      setNotice(
+        `Bulk update completed: ${outcome.succeededCount} succeeded, ${outcome.failedCount} failed.`
+      );
+      await queryClient.invalidateQueries({ queryKey: queryKeys.resources(filters) });
+      await refetch();
+    } catch (caught) {
+      setError({
+        code: "BULK_ACTION_FAILED",
+        message: caught instanceof Error ? caught.message : "Bulk action failed"
+      });
+    } finally {
+      setPendingId(null);
+    }
   }
 
   function openRollbackDialog(resource: Resource) {
@@ -209,7 +264,6 @@ export function SellerResourceList({ sellerId = "seller_atlas_weather" }: { sell
       setRollbackPending(false);
     }
   }
-
   async function submitMutation() {
     if (dialog === null) return;
     setPendingId(dialog.resource.id);
@@ -321,6 +375,7 @@ export function SellerResourceList({ sellerId = "seller_atlas_weather" }: { sell
                   <DataFreshnessBadge observedAt={data.fetchedAt} source={data.source} />
                 </div>
               </div>
+              <div className="flex flex-col gap-2 md:items-end">
               <div
                 className="flex flex-wrap gap-2"
                 role="group"
@@ -338,6 +393,63 @@ export function SellerResourceList({ sellerId = "seller_atlas_weather" }: { sell
                   </Button>
                 ))}
               </div>
+                {demo && canMutate && resources.length > 0 ? (
+                  <div className="flex flex-wrap items-center gap-2 pt-2">
+                    <span className="text-xs text-slate-600">
+                      {selectedIds.size} selected
+                    </span>
+                    <Button
+                      className="min-h-8 text-xs"
+                      disabled={selectedIds.size === 0}
+                      onClick={() => setBulkDialog("inactive")}
+                      type="button"
+                      variant="secondary"
+                    >
+                      Disable selected
+                    </Button>
+                    <Button
+                      className="min-h-8 text-xs"
+                      disabled={selectedIds.size === 0}
+                      onClick={() => setBulkDialog("active")}
+                      type="button"
+                      variant="secondary"
+                    >
+                      Restore selected
+                    </Button>
+                  </div>
+                ) : null}
+              </div>
+            </CardBody>
+          </Card>
+        ) : null}
+
+        {bulkOutcome !== null ? (
+          <Card className="border-teal-200 bg-teal-50/50">
+            <CardHeader>
+              <h3 className="text-sm font-semibold text-teal-950">Bulk action review results</h3>
+            </CardHeader>
+            <CardBody className="space-y-2 text-xs text-teal-900">
+              <p>
+                Succeeded: {bulkOutcome.succeededCount} | Failed: {bulkOutcome.failedCount}
+              </p>
+              <div className="space-y-1">
+                {bulkOutcome.results.map((res) => (
+                  <div key={res.resourceId} className="flex items-center justify-between border-t border-teal-200 pt-1">
+                    <span className="font-mono">{res.resourceId}</span>
+                    <span className={res.success ? "text-teal-800 font-medium" : "text-red-700 font-medium"}>
+                      {res.success ? `Success (${res.status})` : `Failed (${res.error})`}
+                    </span>
+                  </div>
+                ))}
+              </div>
+              <Button
+                className="mt-2 min-h-8 text-xs"
+                onClick={() => setBulkOutcome(null)}
+                type="button"
+                variant="secondary"
+              >
+                Dismiss results
+              </Button>
             </CardBody>
           </Card>
         ) : null}
@@ -347,13 +459,28 @@ export function SellerResourceList({ sellerId = "seller_atlas_weather" }: { sell
             <EmptyState title={emptyState.title} description={emptyState.description} />
           ) : (
             <Card>
-              <CardHeader>
+              <CardHeader className="flex flex-row items-center justify-between">
                 <h2 className="text-lg font-semibold text-slate-950">Resource inventory</h2>
+                {demo && canMutate ? (
+                  <Button
+                    className="min-h-8 text-xs"
+                    onClick={toggleSelectAll}
+                    type="button"
+                    variant="secondary"
+                  >
+                    {selectedIds.size === resources.length ? "Deselect all" : "Select all visible"}
+                  </Button>
+                ) : null}
               </CardHeader>
               <CardBody className="overflow-x-auto">
                 <table className="w-full min-w-[760px] text-left text-sm">
                   <thead className="text-xs uppercase text-slate-500">
                     <tr>
+                      {demo && canMutate ? (
+                        <th className="w-10 px-3 py-2 font-medium">
+                          <span className="sr-only">Select</span>
+                        </th>
+                      ) : null}
                       <th className="px-3 py-2 font-medium">Resource</th>
                       <th className="px-3 py-2 font-medium">Status</th>
                       <th className="px-3 py-2 font-medium">Network</th>
@@ -370,11 +497,15 @@ export function SellerResourceList({ sellerId = "seller_atlas_weather" }: { sell
                         key={resource.id}
                         onDisable={() => openDialog("disable", resource)}
                         onRestore={() => openDialog("restore", resource)}
-                        onRollback={() => openRollbackDialog(resource)}
-                        pending={pendingId === resource.id}
+onRollback={() => openRollbackDialog(resource)}
+                        onSelect={() => toggleSelectResource(resource.id)}
+                        pending={pendingId === resource.id || pendingId === "bulk"}
                         resource={resource}
                         restoreBlocked={ineligibleIds.has(resource.id)}
+onSelect={() => toggleSelectResource(resource.id)}
+                        pending={pendingId === resource.id || pendingId === "bulk"}
                         rollbackAllowed={demo && canMutate && isOwnedResource(resource, sellerId)}
+                        onRollback={() => openRollbackDialog(resource)}
                       />
                     ))}
                   </tbody>
@@ -550,6 +681,60 @@ export function SellerResourceList({ sellerId = "seller_atlas_weather" }: { sell
           </Card>
         </div>
       ) : null}
+{bulkDialog !== null ? (
+        <div
+          aria-label="Confirm bulk resource status change"
+          aria-modal="true"
+          className="fixed inset-0 z-50 flex items-end justify-center bg-slate-950/40 p-4 sm:items-center"
+          role="dialog"
+        >
+          <Card className="w-full max-w-lg">
+            <CardHeader>
+              <h2 className="text-lg font-semibold text-slate-950">
+                Review bulk status change ({selectedIds.size} items)
+              </h2>
+              <p className="mt-1 text-sm text-slate-600">
+                Target state: <span className="font-medium uppercase">{bulkDialog}</span>
+              </p>
+            </CardHeader>
+            <CardBody className="space-y-4">
+              <p className="text-sm text-slate-700">
+                You are about to update {selectedIds.size} owned resource(s) to status <span className="font-medium">{bulkDialog}</span>. Ownership is verified per item before submission.
+              </p>
+              <div className="max-h-40 overflow-y-auto rounded-md border border-slate-200 p-2 text-xs">
+                {Array.from(selectedIds).map((id) => {
+                  const res = resources.find((r) => r.id === id);
+                  return (
+                    <div key={id} className="flex items-center justify-between py-1 border-b border-slate-100 last:border-0">
+                      <span className="font-medium text-slate-900">{res?.name ?? id}</span>
+                      <span className="text-slate-500">{res?.sellerId === sellerId ? "Eligible" : "Ineligible"}</span>
+                    </div>
+                  );
+                })}
+              </div>
+
+              <div className="flex flex-wrap justify-end gap-2">
+                <Button
+                  disabled={pendingId !== null}
+                  onClick={() => setBulkDialog(null)}
+                  type="button"
+                  variant="secondary"
+                >
+                  Cancel
+                </Button>
+                <Button
+                  disabled={pendingId !== null}
+                  onClick={() => void submitBulkMutation(bulkDialog)}
+                  type="button"
+                  variant={bulkDialog === "inactive" ? "danger" : "primary"}
+                >
+                  {pendingId !== null ? "Submitting batch..." : `Confirm batch ${bulkDialog}`}
+                </Button>
+              </div>
+            </CardBody>
+          </Card>
+        </div>
+      ) : null}
 
       {rollbackDialog !== null ? (
         <div
@@ -701,26 +886,55 @@ function ResourceRow({
   editable,
   onDisable,
   onRestore,
-  onRollback,
+onRollback,
+  onSelect,
   pending,
   resource,
-  restoreBlocked,
-  rollbackAllowed
+restoreBlocked,
+  rollbackAllowed,
+  onRollback,
+  onSelect,
+}: {
+  duplicateHref: string;
+  editable: boolean;
+  onDisable: () => void;
+  onRestore: () => void;
+onRollback,
+  onSelect,
+  pending: boolean;
+  resource: Resource;
+  restoreBlocked: boolean;
+restoreBlocked,
+  rollbackAllowed,
+  selected
 }: {
   duplicateHref: string;
   editable: boolean;
   onDisable: () => void;
   onRestore: () => void;
   onRollback: () => void;
-  pending: boolean;
-  resource: Resource;
-  restoreBlocked: boolean;
-  rollbackAllowed: boolean;
+  onSelect: () => void;
 }) {
   const inactive = resource.status === "inactive";
 
   return (
     <tr className="align-top">
+      {editable ? (
+        <td className="px-3 py-3">
+          <button
+            aria-label={`Select ${resource.name}`}
+            className="flex h-5 w-5 items-center justify-center rounded border border-slate-300 bg-white text-teal-700 focus:outline-none focus:ring-2 focus:ring-teal-100"
+            onClick={onSelect}
+            type="button"
+          >
+            {selected ? (
+              <CheckSquare aria-hidden="true" className="h-4 w-4 text-teal-700" />
+            ) : (
+              <Square aria-hidden="true" className="h-4 w-4 text-slate-400" />
+            )}
+          </button>
+        </td>
+      ) : null}
       <td className="px-3 py-3">
         <div className="max-w-xs">
           <p className="font-medium text-slate-950">{resource.name}</p>
