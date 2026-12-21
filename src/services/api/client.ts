@@ -20,6 +20,7 @@ import {
   readinessSchema,
   receiptSchema,
   resourceSchema,
+  resourceUnpublishImpactSchema,
   resourcesPageSchema,
   resourceValidationResultSchema,
   searchResourcesQuerySchema,
@@ -42,6 +43,7 @@ import {
   type Readiness,
   type Receipt,
   type Resource,
+  type ResourceUnpublishImpact,
   type ResourcesPage,
   type ResourceValidationResult,
   type SearchResourcesQuery,
@@ -166,6 +168,12 @@ export class LumenBazaarApiClient {
   getResource(resourceId: string): Promise<Resource> {
     return this.request(`/v1/resources/${encodeURIComponent(resourceId)}`, {
       schema: resourceSchema
+    });
+  }
+
+  getResourceUnpublishImpact(resourceId: string): Promise<ResourceUnpublishImpact> {
+    return this.request(`/v1/resources/${encodeURIComponent(resourceId)}/unpublish-impact`, {
+      schema: resourceUnpublishImpactSchema
     });
   }
 

@@ -9,6 +9,8 @@ import { isDemoMode, loadRuntimeConfig } from "@/config/runtime";
 import { loadSellerDashboard, loadSellerEndpointTlsHealth } from "@/services/seller-dashboard";
 
 import { SellerDomainVerifier } from "./seller-domain-verifier";
+import { SellerWebhookHealth } from "./seller-webhook-health";
+import { SellerWebhookPreview } from "./seller-webhook-preview";
 import { CertificateExpiryBadge } from "./certificate-expiry-badge";
 
 export function SellerDashboard() {
@@ -21,11 +23,15 @@ export function SellerDashboard() {
           description="Track wallet identity, domain verification, resource inventory, and recent payment activity."
           title="Seller dashboard"
         />
-        <ErrorState
-          code="BACKEND_UNAVAILABLE"
-          description="Seller account APIs are not available in this backend contract. Use explicit demo mode only for fixture-backed seller screens."
-          title="Seller data unavailable"
-        />
+        <div className="space-y-5">
+          <ErrorState
+            code="BACKEND_UNAVAILABLE"
+            description="Seller account APIs are not available in this backend contract. Use explicit demo mode only for fixture-backed seller screens."
+            title="Seller data unavailable"
+          />
+          <SellerWebhookHealth />
+          <SellerWebhookPreview />
+        </div>
       </>
     );
   }
@@ -145,7 +151,9 @@ export function SellerDashboard() {
         <Card>
           <CardHeader className="flex flex-row items-center justify-between gap-3">
             <div className="space-y-1">
-              <h2 className="text-lg font-semibold text-slate-950">Endpoint TLS certificate health</h2>
+              <h2 className="text-lg font-semibold text-slate-950">
+                Endpoint TLS certificate health
+              </h2>
               <p className="text-xs text-slate-600">
                 Backend-sourced verification for your public endpoint certificate.
               </p>
@@ -164,17 +172,23 @@ export function SellerDashboard() {
 
             <dl className="grid gap-3 text-sm md:grid-cols-2">
               <div className="rounded-md border border-slate-200 bg-slate-50 p-3">
-                <dt className="text-xs font-semibold uppercase tracking-wide text-slate-600">Issuer summary</dt>
+                <dt className="text-xs font-semibold uppercase tracking-wide text-slate-600">
+                  Issuer summary
+                </dt>
                 <dd className="mt-1 font-medium text-slate-900">{tlsHealth.issuerSummary}</dd>
               </div>
               <div className="rounded-md border border-slate-200 bg-slate-50 p-3">
-                <dt className="text-xs font-semibold uppercase tracking-wide text-slate-600">Hostname match</dt>
+                <dt className="text-xs font-semibold uppercase tracking-wide text-slate-600">
+                  Hostname match
+                </dt>
                 <dd className="mt-1 font-medium text-slate-900">
                   {tlsHealth.hostnameMatch ? "Matched" : "Mismatch / Invalid"}
                 </dd>
               </div>
               <div className="rounded-md border border-slate-200 bg-slate-50 p-3">
-                <dt className="text-xs font-semibold uppercase tracking-wide text-slate-600">Valid until</dt>
+                <dt className="text-xs font-semibold uppercase tracking-wide text-slate-600">
+                  Valid until
+                </dt>
                 <dd className="mt-1 font-medium text-slate-900">
                   {tlsHealth.validTo ? new Date(tlsHealth.validTo).toLocaleString() : "Unknown"}
                 </dd>
@@ -185,9 +199,10 @@ export function SellerDashboard() {
               <div className="rounded-md border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900 space-y-1">
                 <p className="font-semibold">Actionable Remediation Guidance</p>
                 <p>
-                  Certificate issues can cause marketplace clients to treat your endpoints as outages.
-                  Ensure your TLS certificate is issued by a trusted root, matches your exact domain hostname,
-                  and is renewed before expiration. Check your reverse proxy or load balancer configuration.
+                  Certificate issues can cause marketplace clients to treat your endpoints as
+                  outages. Ensure your TLS certificate is issued by a trusted root, matches your
+                  exact domain hostname, and is renewed before expiration. Check your reverse proxy
+                  or load balancer configuration.
                 </p>
               </div>
             )}
@@ -195,6 +210,8 @@ export function SellerDashboard() {
         </Card>
 
         <SellerDomainVerifier domain={snapshot.seller.domain} sellerId={snapshot.seller.id} />
+        <SellerWebhookHealth />
+        <SellerWebhookPreview />
       </div>
     </>
   );

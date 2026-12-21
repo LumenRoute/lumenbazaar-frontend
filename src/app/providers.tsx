@@ -8,6 +8,7 @@ import { TelemetryProvider } from "@/app/telemetry-context";
 import { ThemeProvider } from "@/components/layout/theme-provider";
 import { MotionProvider } from "@/hooks/motion-context";
 import { NetworkStatusProvider } from "@/components/layout/network-status-provider";
+import { RouteTelemetry } from "@/components/layout/route-telemetry";
 import { SellerSessionProvider } from "@/components/seller/seller-session-provider";
 import { loadRuntimeConfig } from "@/config/runtime";
 import { createQueryClient, installVisibilityPolling } from "@/services/api/query";
@@ -21,14 +22,14 @@ import type { ConsentStatus } from "@/services/telemetry/types";
 
 function initializeTelemetry(): TelemetryService {
   const config = loadRuntimeConfig();
-  const enabled = config.features.enableTelemetry;
+  const preference = loadTelemetryPreference();
+  const enabled = resolveTelemetryEnabled(config.features.enableTelemetry, preference);
 
-  // Determine consent status
-  let consentStatus: ConsentStatus = "disabled_by_config";
-  if (enabled) {
-    // For now, we don't have explicit user consent UI, so if config enables it, we enable it
-    consentStatus = "enabled";
-  }
+  const consentStatus: ConsentStatus = !config.features.enableTelemetry
+    ? "disabled_by_config"
+    : preference === "disabled"
+      ? "disabled_by_consent"
+      : "enabled";
 
   // Use console sink in development for visibility
   const isDev = typeof process !== "undefined" && process.env.NODE_ENV === "development";
