@@ -315,4 +315,35 @@ describe("PaymentChallengePanel", () => {
     );
     expect(duplicateError).toBeNull();
   });
+expect(summary).not.toContain("payment-signature");
+  });
+
+  it("warns buyers and requires acknowledgement when resource price changes", async () => {
+    vi.spyOn(apiClient, "getSupported").mockResolvedValue(demoSupportedPaymentSchemes);
+    const changedRequirement = {
+      ...requirement,
+      amount: "600000"
+    };
+    vi.spyOn(challenge, "requestPaymentChallenge").mockResolvedValue({
+      challenge: {
+        accepts: [changedRequirement],
+        resource: { url: resource.url },
+        x402Version: 2
+      },
+      expiresAt: 61_000,
+      fingerprint: "fp-changed",
+      receivedAt: 1_000,
+      request: { headers: [], method: "GET", url: resource.url },
+      requirement: changedRequirement
+    } as unknown as ValidatedPaymentChallenge);
+
+    render(<PaymentChallengePanel resource={resource} source="api" />);
+    fireEvent.click(screen.getByRole("button", { name: "Request terms" }));
+
+    expect(await screen.findByText(/Price update detected/i)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Authorize payment" })).toBeDisabled();
+
+    fireEvent.click(screen.getByRole("checkbox", { name: /acknowledge price change/i }));
+    expect(screen.getByRole("button", { name: "Authorize payment" })).toBeEnabled();
+  });
 });

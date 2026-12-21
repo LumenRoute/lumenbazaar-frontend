@@ -196,6 +196,68 @@ export function clearFrontendLocalData(
   return defaultFrontendSettings();
 }
 
+export const sellerApiKeysStorageKey = "lumenbazaar.frontend.seller-api-keys.v1";
+
+export const sellerApiKeySchema = z.object({
+  id: z.string(),
+  label: z.string(),
+  scopes: z.array(z.string()),
+  createdAt: z.string(),
+  lastUse: z.string().nullable(),
+  status: z.enum(["active", "revoked"]),
+  secret: z.string().optional()
+});
+
+export type SellerApiKey = z.infer<typeof sellerApiKeySchema>;
+
+export function loadSellerApiKeys(storage: StorageLike | undefined = browserStorage()): SellerApiKey[] {
+  if (!storage) return [];
+  const raw = storage.getItem(sellerApiKeysStorageKey);
+  if (!raw) {
+    const initial: SellerApiKey[] = [
+      {
+        id: "key_default_1",
+        label: "Default Seller Key",
+        scopes: ["resources:write", "payments:read"],
+        createdAt: new Date().toISOString(),
+        lastUse: null,
+        status: "active"
+      }
+    ];
+    storage.setItem(sellerApiKeysStorageKey, JSON.stringify(initial));
+    return initial;
+  }
+  try {
+    return z.array(sellerApiKeySchema).parse(JSON.parse(raw));
+  } catch {
+    return [];
+  }
+}
+
+export function rotateSellerApiKey(label: string, scopes: string[], storage: StorageLike | undefined = browserStorage()): { key: SellerApiKey; secret: string } {
+  const keys = loadSellerApiKeys(storage);
+  const newId = "key_" + Math.random().toString(36).substring(2, 9);
+  const secret = "lb_sk_live_" + Math.random().toString(36).substring(2, 15) + Math.random().toString(36).substring(2, 15);
+  const newKey: SellerApiKey = {
+    id: newId,
+    label,
+    scopes,
+    createdAt: new Date().toISOString(),
+    lastUse: null,
+    status: "active"
+  };
+  const updated = [newKey, ...keys];
+  storage?.setItem(sellerApiKeysStorageKey, JSON.stringify(updated));
+  return { key: newKey, secret };
+}
+
+export function revokeSellerApiKey(id: string, storage: StorageLike | undefined = browserStorage()): SellerApiKey[] {
+  const keys = loadSellerApiKeys(storage);
+  const updated = keys.map((k) => k.id === id ? { ...k, status: "revoked" as const } : k);
+  storage?.setItem(sellerApiKeysStorageKey, JSON.stringify(updated));
+  return updated;
+}
+
 function browserStorage(): StorageLike | undefined {
   if (typeof window === "undefined") {
     return undefined;

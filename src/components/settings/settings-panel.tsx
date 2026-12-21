@@ -18,9 +18,13 @@ import {
   clearFrontendLocalData,
   frontendSettingsSchema,
   loadFrontendSettings,
+  loadSellerApiKeys,
   resetFrontendSettings,
+  rotateSellerApiKey,
+  revokeSellerApiKey,
   saveFrontendSettings,
   type FrontendSettings,
+  type SellerApiKey,
   type WalletPreference
 } from "@/services/settings";
 import { getAvailableLocales, getAvailableTimezones } from "@/lib/datetime-formatter";
@@ -43,6 +47,12 @@ export function SettingsPanel() {
   );
   const [confirmingClear, setConfirmingClear] = useState(false);
   const [clearStatus, setClearStatus] = useState("");
+  const [apiKeys, setApiKeys] = useState<SellerApiKey[]>(() => loadSellerApiKeys());
+  const [newKeyModalOpen, setNewKeyModalOpen] = useState(false);
+  const [newKeyLabel, setNewKeyLabel] = useState("");
+  const [newKeyScopeInput, setNewKeyScopeInput] = useState("resources:write, payments:read");
+  const [createdSecretMaterial, setCreatedSecretMaterial] = useState<{ label: string; secret: string } | null>(null);
+  const [revokingKeyId, setRevokingKeyId] = useState<string | null>(null);
   const pendingFocusId = useRef<string | null>(null);
 
   // Return focus to a stable control after the confirmation UI is swapped out.
@@ -112,6 +122,33 @@ export function SettingsPanel() {
 
   const timezones = getAvailableTimezones();
   const locales = getAvailableLocales();
+
+  function handleRotateKey(e: React.FormEvent) {
+    e.preventDefault();
+    try {
+      const scopes = newKeyScopeInput.split(',').map((s) => s.trim()).filter(Boolean);
+      const label = newKeyLabel.trim() || "New Seller Key";
+      const result = rotateSellerApiKey(label, scopes);
+      setApiKeys(loadSellerApiKeys());
+      setCreatedSecretMaterial({ label: result.key.label, secret: result.secret });
+      setNewKeyModalOpen(false);
+      setNewKeyLabel("");
+      setError("");
+    } catch (err) {
+      setError(String(err));
+    }
+  }
+
+  function handleRevokeKey(id: string) {
+    try {
+      const updated = revokeSellerApiKey(id);
+      setApiKeys(updated);
+      setRevokingKeyId(null);
+      setError("");
+    } catch (err) {
+      setError(String(err));
+    }
+  }
 
   return (
     <>
@@ -258,6 +295,105 @@ export function SettingsPanel() {
                 label="Upto sessions"
                 value={config.features.enableUptoSessions ? "true" : "false"}
               />
+            </CardBody>
+          </Card>
+
+          <Card>
+            <CardHeader>
+              <h2 className="text-lg font-semibold text-slate-950">Seller API keys</h2>
+              <p className="mt-1 text-sm text-slate-600">
+                Manage API keys used for authenticated seller integrations.
+              </p>
+            </CardHeader>
+            <CardBody className="space-y-4">
+              <div className="flex items-center justify-between">
+                <p className="text-sm text-slate-700">Active and revoked keys</p>
+                <Button onClick={() => { setNewKeyModalOpen(true); setCreatedSecretMaterial(null); }} type="button">Rotate new key</Button>
+              </div>
+
+              {createdSecretMaterial ? (
+                <div className="rounded-md border border-amber-300 bg-amber-50 p-4 space-y-2">
+                  <p className="text-sm font-semibold text-amber-900">New API key created for &quot;{createdSecretMaterial.label}&quot;</p>
+                  <p className="text-xs text-amber-800">
+                    Copy this secret now. It will never be shown again and cannot be retrieved from storage.
+                  </p>
+                  <div className="flex items-center gap-2">
+                    <input
+                      readOnly
+                      className="w-full rounded border border-amber-300 bg-white px-2 py-1 font-mono text-xs text-slate-950"
+                      value={createdSecretMaterial.secret}
+                    />
+                    <Button onClick={() => setCreatedSecretMaterial(null)} size="sm" type="button">
+                      Done
+                    </Button>
+                  </div>
+                </div>
+              ) : null}
+
+              {newKeyModalOpen ? (
+                <form onSubmit={handleRotateKey} className="rounded-md border border-slate-200 bg-slate-50 p-4 space-y-3">
+                  <p className="text-sm font-medium text-slate-950">Create replacement seller API key</p>
+                  <label className="block space-y-1 text-sm">
+                    <span className="text-slate-700">Key label</span>
+                    <input
+                      className="min-h-9 w-full rounded-md border border-slate-300 bg-white px-3 text-slate-950"
+                      onChange={(e) => setNewKeyLabel(e.target.value)}
+                      placeholder="e.g. Production CI Key"
+                      value={newKeyLabel}
+                    />
+                  </label>
+                  <label className="block space-y-1 text-sm">
+                    <span className="text-slate-700">Scopes (comma-separated)</span>
+                    <input
+                      className="min-h-9 w-full rounded-md border border-slate-300 bg-white px-3 text-slate-950"
+                      onChange={(e) => setNewKeyScopeInput(e.target.value)}
+                      value={newKeyScopeInput}
+                    />
+                  </label>
+                  <div className="flex gap-2">
+                    <Button type="submit">Confirm rotation</Button>
+                    <Button onClick={() => setNewKeyModalOpen(false)} type="button" variant="secondary">Cancel</Button>
+                  </div>
+                </form>
+              ) : null}
+
+              <div className="space-y-2">
+                {apiKeys.map((key) => (
+                  <div key={key.id} className="rounded-md border border-slate-200 p-3 space-y-2 text-sm">
+                    <div className="flex items-center justify-between">
+                      <span className="font-medium text-slate-950">{key.label}</span>
+                      <Badge tone={key.status === "active" ? "success" : "danger"}>{key.status}</Badge>
+                    </div>
+                    <div className="text-xs text-slate-600 space-y-1">
+                      <p>ID: <span className="font-mono">{key.id}</span></p>
+                      <p>Scopes: {key.scopes.join(", ")}</p>
+                      <p>Created: {new Date(key.createdAt).toLocaleString()}</p>
+                      <p>Last use: {key.lastUse ? new Date(key.lastUse).toLocaleString() : "Never"}</p>
+                    </div>
+                    {key.status === "active" ? (
+                      <div>
+                        {revokingKeyId === key.id ? (
+                          <div className="mt-2 rounded border border-red-200 bg-red-50 p-2 space-y-2">
+                            <p className="text-xs font-medium text-red-900">Revoke this key? This action is immediate and permanent.</p>
+                            <div className="flex gap-2">
+                              <Button onClick={() => handleRevokeKey(key.id)} size="sm" type="button" variant="danger">
+                                Yes, revoke key
+                              </Button>
+                              <Button onClick={() => setRevokingKeyId(null)} size="sm" type="button" variant="secondary">
+                                Cancel
+                              </Button>
+                            </div>
+                          </div>
+                        ) : (
+                          <Button onClick={() => setRevokingKeyId(key.id)} size="sm" type="button" variant="secondary">
+                            Revoke key
+                          </Button>
+                        )}
+                      </div>
+                    ) : null}
+                  </div>
+                ))}
+              </div>
             </CardBody>
           </Card>
 
