@@ -349,6 +349,78 @@ export async function loadSellerWebhookHealth(
   };
 }
 
+export type BulkResourceStatusResult = {
+  resourceId: string;
+  success: boolean;
+  status?: ResourceStatus;
+  error?: string;
+};
+
+export type BulkResourceStatusOutcome = {
+  results: BulkResourceStatusResult[];
+  succeededCount: number;
+  failedCount: number;
+};
+
+/**
+ * Executes bounded batch status changes on multiple seller resources.
+ * Reports per-item results so partial success is preserved.
+ */
+export async function updateSellerResourcesStatus(
+  resourceIds: string[],
+  targetStatus: ResourceStatus,
+  sellerId: string = demoSellers[0]?.id ?? "seller_atlas_weather",
+  mode: RuntimeEnvironment = currentRuntimeMode()
+): Promise<BulkResourceStatusOutcome> {
+  requireDemoMode(mode);
+  const results: BulkResourceStatusResult[] = [];
+  let succeededCount = 0;
+  let failedCount = 0;
+
+  for (const resourceId of resourceIds) {
+    const resource = demoResources.find((r) => r.id === resourceId);
+    if (!resource) {
+      results.push({
+        resourceId,
+        success: false,
+        error: "RESOURCE_NOT_FOUND"
+      });
+      failedCount++;
+      continue;
+    }
+    if (resource.sellerId !== sellerId) {
+      results.push({
+        resourceId,
+        success: false,
+        error: "OWNERSHIP_DENIED"
+      });
+      failedCount++;
+      continue;
+    }
+    try {
+      resource.status = targetStatus;
+      results.push({
+        resourceId,
+        success: true,
+        status: targetStatus
+      });
+      succeededCount++;
+    } catch (err) {
+      results.push({
+        resourceId,
+        success: false,
+        error: err instanceof Error ? err.message : "UNKNOWN_ERROR"
+      });
+      failedCount++;
+    }
+  }
+
+  return {
+    results,
+    succeededCount,
+    failedCount
+  };
+}
 /**
  * Canonical identity of an asset. Symbol alone is never enough: the same code
  * can be issued by different issuers, or live on a different network.

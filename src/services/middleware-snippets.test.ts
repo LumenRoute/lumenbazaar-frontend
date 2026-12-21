@@ -62,6 +62,22 @@ describe("middleware snippet generation", () => {
     });
   });
 
+  describe("cURL and JavaScript invocation snippets", () => {
+    it("generates valid cURL snippet with route parameters and payment headers", () => {
+      const snippet = generateSnippet("curl", draft);
+      expect(snippet).toContain("curl -X GET");
+      expect(snippet).toContain("/weather/city_VALUE");
+      expect(snippet).toContain("PAYMENT-SIGNATURE: REPLACE_WITH_PAYMENT_SIGNATURE");
+    });
+
+    it("generates valid JavaScript fetch snippet", () => {
+      const snippet = generateSnippet("javascript", draft);
+      expect(snippet).toContain("await fetch");
+      expect(snippet).toContain("/weather/city_VALUE");
+      expect(snippet).toContain("PAYMENT-SIGNATURE");
+    });
+  });
+
   describe("Next.js snippet", () => {
     it("generates valid Next.js code", () => {
       const snippet = generateNextJsSnippet(draft);

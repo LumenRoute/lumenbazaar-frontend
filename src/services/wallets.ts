@@ -32,6 +32,32 @@ export type WalletProviderSelection = {
 
 export type WalletProviderStorage = Pick<Storage, "getItem" | "removeItem" | "setItem">;
 
+export type WalletCompatibilityReason =
+  | "missing"
+  | "locked"
+  | "disconnected"
+  | "incompatible_network"
+  | "incompatible_api"
+  | "compatible";
+
+export type WalletDiagnosticsSummary = {
+  providerId: WalletProviderId;
+  providerLabel: string;
+  status: WalletConnectionStatus;
+  compatibilityReason: WalletCompatibilityReason;
+  hasAddress: boolean;
+  redactedAddress?: string;
+  networkMatch: boolean;
+  actualNetwork?: NetworkId;
+  expectedNetwork: NetworkId;
+  capabilities: {
+    signing: boolean;
+    networkSwitching: boolean;
+    accountEvents: boolean;
+  };
+  timestamp: string;
+};
+
 export type WalletConnectionStatus =
   | "disconnected"
   | "connecting"
@@ -136,6 +162,64 @@ export const manualNetworkSwitchSteps: readonly string[] = [
   "Switch the network to Stellar Testnet.",
   'Come back here and choose "Re-check network".'
 ];
+
+/**
+ * Inspects provider presence, connection state, and network matching to produce
+ * a sanitized, copyable diagnostic report without private data or full identifiers.
+ */
+export function createWalletDiagnosticsSummary(
+  state: WalletConnectionState,
+  providerId: WalletProviderId = "freighter"
+): WalletDiagnosticsSummary {
+  const provider = walletProviders.find((p) => p.id === providerId) ?? walletProviders[0]!;
+  const hasAddress = Boolean(state.address);
+  const networkMatch = state.actualNetwork === state.expectedNetwork;
+
+  let compatibilityReason: WalletCompatibilityReason = "compatible";
+
+  if (state.status === "unavailable") {
+    compatibilityReason = "missing";
+  } else if (state.status === "disconnected") {
+    compatibilityReason = "disconnected";
+  } else if (state.status === "mismatch") {
+    compatibilityReason = "incompatible_network";
+  } else if (state.status === "network_unknown") {
+    compatibilityReason = "incompatible_api";
+  } else if (state.status === "error") {
+    compatibilityReason = "locked";
+  } else if (!hasAddress) {
+    compatibilityReason = "disconnected";
+  }
+
+  let redactedAddress: string | undefined;
+  if (state.address && state.address.length >= 12) {
+    redactedAddress = `${state.address.slice(0, 4)}…${state.address.slice(-4)}`;
+  } else if (state.address) {
+    redactedAddress = "[redacted-stellar-key]";
+  }
+
+  return {
+    providerId: provider.id,
+    providerLabel: provider.label,
+    status: state.status,
+    compatibilityReason,
+    hasAddress,
+    redactedAddress,
+    networkMatch,
+    actualNetwork: state.actualNetwork,
+    expectedNetwork: state.expectedNetwork,
+    capabilities: {
+      signing: state.status === "connected" || state.status === "mismatch",
+      networkSwitching: false,
+      accountEvents: true
+    },
+    timestamp: new Date().toISOString()
+  };
+}
+
+export function serializeWalletDiagnostics(summary: WalletDiagnosticsSummary): string {
+  return JSON.stringify(summary, null, 2);
+}
 
 /**
  * Reads the persisted provider identifier. Returns undefined when nothing was

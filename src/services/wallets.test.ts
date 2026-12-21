@@ -96,6 +96,62 @@ describe("wallet service", () => {
     });
   });
 
+  describe("createWalletDiagnosticsSummary", () => {
+    it("produces a sanitized diagnostic summary without private keys or balances", () => {
+      const state = {
+        actualNetwork: "stellar:testnet" as const,
+        address: "GBZXN7PIRZGNMHGAIQW7QEJWW36L5CVVNRYANMDW2G3QOF2VCR4DQSQE",
+        expectedNetwork: "stellar:testnet" as const,
+        expectedPassphrase: testnetPassphrase,
+        status: "connected" as const,
+        walletName: "Freighter"
+      };
+
+      const summary = createWalletDiagnosticsSummary(state, "freighter");
+
+      expect(summary.providerId).toBe("freighter");
+      expect(summary.compatibilityReason).toBe("compatible");
+      expect(summary.redactedAddress).toBe("GBZX…4DQSQE");
+      expect(summary.networkMatch).toBe(true);
+      expect(summary.capabilities.signing).toBe(true);
+
+      const serialized = serializeWalletDiagnostics(summary);
+      expect(serialized).not.toContain(account);
+      expect(serialized).toContain("GBZX…4DQSQE");
+    });
+
+    it("distinguishes missing, locked, disconnected, and incompatible providers with stable reasons", () => {
+      const missingSummary = createWalletDiagnosticsSummary({
+        expectedNetwork: "stellar:testnet",
+        expectedPassphrase: testnetPassphrase,
+        status: "unavailable"
+      });
+      expect(missingSummary.compatibilityReason).toBe("missing");
+
+      const lockedSummary = createWalletDiagnosticsSummary({
+        expectedNetwork: "stellar:testnet",
+        expectedPassphrase: testnetPassphrase,
+        status: "error"
+      });
+      expect(lockedSummary.compatibilityReason).toBe("locked");
+
+      const disconnectedSummary = createWalletDiagnosticsSummary({
+        expectedNetwork: "stellar:testnet",
+        expectedPassphrase: testnetPassphrase,
+        status: "disconnected"
+      });
+      expect(disconnectedSummary.compatibilityReason).toBe("disconnected");
+
+      const mismatchSummary = createWalletDiagnosticsSummary({
+        actualNetwork: "stellar:pubnet",
+        expectedNetwork: "stellar:testnet",
+        expectedPassphrase: testnetPassphrase,
+        status: "mismatch"
+      });
+      expect(mismatchSummary.compatibilityReason).toBe("incompatible_network");
+    });
+  });
+
   describe("connectFreighterWallet", () => {
     it("connects when the wallet is on the expected network", async () => {
       const state = await connectFreighterWallet("stellar:testnet");
