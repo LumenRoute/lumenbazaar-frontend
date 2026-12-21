@@ -7,7 +7,8 @@ import {
   type DemoPaymentAttempt,
   type DemoSettlement
 } from "@/fixtures/lumenbazaar";
-import { getNetworkConfig, type NetworkId } from "@/config/networks";
+import type { NetworkId } from "@/config/networks";
+import { buildExplorerUrl, isValidTransactionId } from "@/config/explorer";
 import { apiClient, type LumenBazaarApiClient } from "@/services/api/client";
 import type {
   Receipt,
@@ -491,11 +492,7 @@ export function paymentActivityStatus(activity: PaymentActivity) {
  * @returns true if the hash is a valid 64-char hex string, false for synthetic/invalid identifiers
  */
 export function isValidTransactionHash(hash: string | null | undefined): hash is string {
-  if (!hash || typeof hash !== "string") {
-    return false;
-  }
-  // Stellar transaction hashes are exactly 64 hexadecimal characters
-  return /^[a-f0-9]{64}$/i.test(hash);
+  return isValidTransactionId(hash);
 }
 
 /**
@@ -545,10 +542,7 @@ export function explorerTransactionUrl(
   network: NetworkId,
   transactionHash: string | null | undefined
 ): string | null {
-  if (!isValidTransactionHash(transactionHash)) {
-    return null;
-  }
-  return `${getNetworkConfig(network).explorerUrl}/tx/${transactionHash}`;
+  return buildExplorerUrl(network, "transaction", transactionHash);
 }
 
 /**

@@ -46,6 +46,7 @@ import { FormattedAmountDisplay } from "@/components/ui/formatted-amount";
 import type { NetworkId } from "@/config/networks";
 import { isDemoMode, loadRuntimeConfig } from "@/config/runtime";
 import { useCursorPagination } from "@/hooks/useCursorPagination";
+import { explorerAccountUrl } from "@/config/explorer";
 import {
   explorerTransactionUrl,
   isSyntheticTransactionId,
@@ -945,6 +946,19 @@ function TransactionRow({
                 {activity.receipt.id}
               </Link>
             ) : null}
+            {explorerAccountUrl(activity.attempt.network, activity.attempt.payTo) ? (
+              <a
+                className="inline-flex min-h-9 items-center gap-2 rounded-md border border-slate-300 bg-white px-2 text-slate-700 hover:bg-slate-50"
+                href={
+                  explorerAccountUrl(activity.attempt.network, activity.attempt.payTo) ?? undefined
+                }
+                rel="noreferrer"
+                target="_blank"
+              >
+                <ExternalLink aria-hidden="true" className="h-4 w-4" />
+                {shortHash(activity.attempt.payTo)}
+              </a>
+            ) : null}
             {transactionHash ? (
               isSyntheticTransactionId(transactionHash) ? (
                 <div className="inline-flex min-h-9 items-center gap-2 rounded-md border border-amber-300 bg-amber-50 px-2 text-amber-700">
@@ -954,7 +968,9 @@ function TransactionRow({
               ) : isValidTransactionHash(transactionHash) ? (
                 <a
                   className="inline-flex min-h-9 items-center gap-2 rounded-md border border-slate-300 bg-white px-2 text-slate-700 hover:bg-slate-50"
-                  href={explorerTransactionUrl(activity.attempt.network, transactionHash) || ""}
+                  href={
+                    explorerTransactionUrl(activity.attempt.network, transactionHash) ?? undefined
+                  }
                   rel="noreferrer"
                   target="_blank"
                 >
