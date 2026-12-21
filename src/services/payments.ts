@@ -19,6 +19,7 @@ import type {
 import type { RuntimeEnvironment } from "@/config/runtime";
 import { sha256Hex } from "@/lib/checksum";
 import { currentRuntimeMode, requireDemoMode } from "@/services/runtime-mode";
+import { getRollbackDemoResource } from "@/services/resource-rollback";
 
 export type PaymentActivityStatus = DemoPaymentAttempt["status"] | DemoSettlement["status"];
 
@@ -645,7 +646,7 @@ function demoPaymentResources() {
     ...new Map(
       demoPaymentAttempts.map((attempt) => [
         attempt.resourceId,
-        findDemoResource(attempt.resourceId)
+        getRollbackDemoResource(attempt.resourceId) ?? findDemoResource(attempt.resourceId)
       ])
     ).values()
   ].filter((resource): resource is Resource => resource !== undefined);
