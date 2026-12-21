@@ -1,15 +1,17 @@
 "use client";
 
 import { QueryClientProvider } from "@tanstack/react-query";
-import { useEffect, useState } from "react";
-import { useWallet } from "@/components/layout/network-status-provider";
+import { useState } from "react";
 
 import { TelemetryProvider } from "@/app/telemetry-context";
 import { ThemeProvider } from "@/components/layout/theme-provider";
 import { MotionProvider } from "@/hooks/motion-context";
 import { NetworkStatusProvider } from "@/components/layout/network-status-provider";
+import { RouteTelemetry } from "@/components/layout/route-telemetry";
 import { SellerSessionProvider } from "@/components/seller/seller-session-provider";
 import { loadRuntimeConfig } from "@/config/runtime";
+import { loadTelemetryPreference } from "@/services/settings";
+import { resolveTelemetryEnabled } from "@/services/telemetry/route-metrics";
 import { createQueryClient } from "@/services/api/query";
 import {
   createTelemetryService,
@@ -21,14 +23,14 @@ import type { ConsentStatus } from "@/services/telemetry/types";
 
 function initializeTelemetry(): TelemetryService {
   const config = loadRuntimeConfig();
-  const enabled = config.features.enableTelemetry;
+  const preference = loadTelemetryPreference();
+  const enabled = resolveTelemetryEnabled(config.features.enableTelemetry, preference);
 
-  // Determine consent status
-  let consentStatus: ConsentStatus = "disabled_by_config";
-  if (enabled) {
-    // For now, we don't have explicit user consent UI, so if config enables it, we enable it
-    consentStatus = "enabled";
-  }
+  const consentStatus: ConsentStatus = !config.features.enableTelemetry
+    ? "disabled_by_config"
+    : preference === "disabled"
+      ? "disabled_by_consent"
+      : "enabled";
 
   // Use console sink in development for visibility
   const isDev = typeof process !== "undefined" && process.env.NODE_ENV === "development";
@@ -75,31 +77,16 @@ function generateSessionId(): string {
 export function Providers({ children }: { children: React.ReactNode }) {
   const [queryClient] = useState(() => createQueryClient());
   const [telemetryService] = useState(() => initializeTelemetry());
-  const [previousNetwork, setPreviousNetwork] = useState<string | null>(null);
-  const wallet = useWallet();
-
-  useEffect(() => {
-    if (previousNetwork && wallet.actualNetwork !== previousNetwork) {
-      queryClient.cancelQueries();
-      queryClient.invalidateQueries({
-        predicate: (query) => {
-          const key = query.queryKey as string[];
-          return key.includes(previousNetwork);
-        }
-      });
-    }
-    setPreviousNetwork(wallet.actualNetwork);
-  }, [wallet.actualNetwork, previousNetwork, queryClient]);
 
   return (
     <QueryClientProvider client={queryClient}>
       <ThemeProvider>
         <MotionProvider>
-        <NetworkStatusProvider>
-          <TelemetryProvider service={telemetryService}>
-            <SellerSessionProvider>{children}</SellerSessionProvider>
-          </TelemetryProvider>
-        </NetworkStatusProvider>
+          <NetworkStatusProvider>
+            <TelemetryProvider service={telemetryService}>
+              <SellerSessionProvider>{children}</SellerSessionProvider>
+            </TelemetryProvider>
+          </NetworkStatusProvider>
         </MotionProvider>
       </ThemeProvider>
     </QueryClientProvider>
