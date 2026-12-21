@@ -101,4 +101,23 @@ describe("resource pricing validation", () => {
       "Amount must be greater than zero"
     );
   });
+
+  it("accepts equivalent locale decimal separators and rejects precision loss", () => {
+    expect(validatePricingDraft({ ...validDraft, amount: "0,05" }, assets)).toEqual({});
+    expect(validatePricingDraft({ ...validDraft, amount: "000.0500" }, assets)).toEqual({});
+
+    const ambiguous = validatePricingDraft({ ...validDraft, amount: "1,234.56" }, assets);
+    expect(ambiguous.amount).toContain("ambiguous");
+
+    const tooPrecise = validatePricingDraft({ ...validDraft, amount: "0.05000001" }, assets);
+    expect(tooPrecise.amount).toContain("7 decimal places");
+  });
+
+  it("uses the selected asset decimals for precision checks", () => {
+    const twoDecimalAssets = [{ ...assets[0]!, decimals: 2 }];
+    expect(validatePricingDraft({ ...validDraft, amount: "1.23" }, twoDecimalAssets)).toEqual({});
+    expect(
+      validatePricingDraft({ ...validDraft, amount: "1.234" }, twoDecimalAssets).amount
+    ).toContain("2 decimal places");
+  });
 });

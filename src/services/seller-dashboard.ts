@@ -456,3 +456,106 @@ export function summarizeSellerEarnings(
     unavailable: summaries.length > 0 && summaries.every((group) => group.amountUnavailable)
   };
 }
+
+export type OptimisticMutationFailure = {
+  actionId: string;
+  code: string;
+  message: string;
+  retryable: boolean;
+};
+
+export type OptimisticMutationOutcome<T> = {
+  state: T;
+  status: "success" | "rolled_back" | "refetched";
+  error?: OptimisticMutationFailure;
+};
+
+type OptimisticMutationRequest<T> = {
+  actionId: string;
+  optimisticState: T;
+  mutate: () => Promise<T | void>;
+  refetch: () => Promise<T>;
+  onState?: (state: T) => void;
+};
+
+/**
+ * Returns true when a failure is a stable rejection whose prior server state
+ * is still provable, so the optimistic update can roll back deterministically.
+ * Network, timeout, server, and version-conflict failures require a refetch.
+ */
+export function canRollbackOptimisticMutation(error: unknown): boolean {
+  if (typeof error !== "object" || error === null) return false;
+  const status = (error as { status?: unknown }).status;
+  return typeof status === "number" && [400, 401, 403, 404, 422].includes(status);
+}
+
+function describeOptimisticFailure(actionId: string, error: unknown): OptimisticMutationFailure {
+  const record =
+    typeof error === "object" && error !== null ? (error as Record<string, unknown>) : {};
+  const code =
+    typeof record.code === "string"
+      ? record.code
+      : typeof record.status === "number"
+        ? `HTTP_${record.status}`
+        : "MUTATION_FAILED";
+  const message =
+    typeof record.message === "string" && record.message.length > 0
+      ? record.message
+      : "The seller update could not be saved.";
+  return {
+    actionId,
+    code,
+    message,
+    retryable: typeof record.status !== "number" || record.status >= 500
+  };
+}
+
+/**
+ * Applies optimistic seller mutations (publish, edit, disable, verification)
+ * with deterministic rollback. A later mutation prevents an older failure from
+ * restoring an unrelated stale state; the store then refetches authoritative
+ * server state instead. Errors stay bound to the action that caused them.
+ */
+export function createOptimisticSellerMutations<T>(initialState: T) {
+  let state = initialState;
+  let sequence = 0;
+  let latestApplied = 0;
+
+  return {
+    getState: () => state,
+    async run(request: OptimisticMutationRequest<T>): Promise<OptimisticMutationOutcome<T>> {
+      const id = ++sequence;
+      const previous = state;
+      latestApplied = id;
+      state = request.optimisticState;
+      request.onState?.(state);
+
+      try {
+        const confirmed = await request.mutate();
+        if (confirmed !== undefined) {
+          state = confirmed;
+          request.onState?.(state);
+        }
+        return { state, status: "success" };
+      } catch (error) {
+        const failure = describeOptimisticFailure(request.actionId, error);
+        if (latestApplied === id && canRollbackOptimisticMutation(error)) {
+          state = previous;
+          request.onState?.(state);
+          return { error: failure, state, status: "rolled_back" };
+        }
+
+        // A newer mutation changed state or the prior state cannot be proven.
+        // Refetch instead of restoring an older unrelated snapshot.
+        try {
+          state = await request.refetch();
+          request.onState?.(state);
+        } catch {
+          // Keep the current state if refetch also fails; the error remains
+          // associated with the attempted action.
+        }
+        return { error: failure, state, status: "refetched" };
+      }
+    }
+  };
+}

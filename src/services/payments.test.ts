@@ -2,10 +2,10 @@ import { describe, expect, it } from "vitest";
 
 import {
   explorerTransactionUrl,
-  exportToCSV,
-  exportToJSON,
+  formatTokenAmountForDisplay,
   isValidTransactionHash,
   isSyntheticTransactionId,
+  parseTokenAmount,
   sanitizeReceiptForExport,
   type PaymentActivity,
   type ReceiptExportRecord,
@@ -1077,5 +1077,47 @@ describe("exportToCSV", () => {
 
     expect(csvDemo).toContain("evidenceSource,demo");
     expect(csvLive).toContain("evidenceSource,live");
+  });
+});
+
+describe("locale-safe token amounts", () => {
+  it("maps equivalent supported locale inputs to the same canonical amount", () => {
+    expect(parseTokenAmount("12.50", 7)).toEqual({ ok: true, value: "12.5" });
+    expect(parseTokenAmount("12,50", 7)).toEqual({ ok: true, value: "12.5" });
+    expect(parseTokenAmount("0012,5000", 7)).toEqual({ ok: true, value: "12.5" });
+  });
+
+  it("rejects ambiguous separators and grouping with guidance", () => {
+    const mixed = parseTokenAmount("1,234.56", 7);
+    expect(mixed.ok).toBe(false);
+    if (!mixed.ok) expect(mixed.error).toContain("ambiguous");
+
+    const grouped = parseTokenAmount("1.234,56", 7);
+    expect(grouped.ok).toBe(false);
+    if (!grouped.ok) expect(grouped.error).toContain("ambiguous");
+
+    const spaced = parseTokenAmount("1 234,56", 7);
+    expect(spaced.ok).toBe(false);
+    if (!spaced.ok) expect(spaced.error).toContain("grouping");
+  });
+
+  it("rejects values beyond asset precision instead of rounding", () => {
+    const result = parseTokenAmount("1.23456789", 7);
+    expect(result.ok).toBe(false);
+    if (!result.ok) expect(result.error).toContain("7 decimal places");
+
+    expect(parseTokenAmount("1.2345678", 7)).toEqual({ ok: true, value: "1.2345678" });
+    expect(parseTokenAmount("1.2300000", 7)).toEqual({ ok: true, value: "1.23" });
+  });
+
+  it("rejects zero and non-numeric input", () => {
+    expect(parseTokenAmount("0", 7).ok).toBe(false);
+    expect(parseTokenAmount("abc", 7).ok).toBe(false);
+    expect(parseTokenAmount("", 7).ok).toBe(false);
+  });
+
+  it("formats canonical amounts for display without changing precision", () => {
+    expect(formatTokenAmountForDisplay("12.5", "de-DE")).toBe("12,5");
+    expect(formatTokenAmountForDisplay("12.5", "en-US")).toBe("12.5");
   });
 });

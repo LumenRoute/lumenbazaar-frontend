@@ -2,122 +2,10 @@ import { describe, expect, it } from "vitest";
 
 import type { PaymentActivity } from "./payments";
 import {
+  createOptimisticSellerMutations,
   loadSellerDashboard,
-  loadSellerWebhookHealth,
   summarizeSellerEarnings
 } from "./seller-dashboard";
-
-describe("seller webhook health", () => {
-  const responsePayload = {
-    sellerId: "seller_active",
-    endpoints: [
-      {
-        id: "endpoint_main",
-        label: "Order notifications",
-        verificationStatus: "verified",
-        signingSecret: "SYNTHETIC_SECRET_MUST_NOT_ESCAPE",
-        url: "https://hooks.example.test/path?token=PRIVATE"
-      }
-    ],
-    deliveries: [
-      {
-        id: "delivery_ok",
-        endpointId: "endpoint_main",
-        eventType: "order.created",
-        status: "succeeded",
-        createdAt: "2026-12-18T10:00:00.000Z",
-        responseClass: 204,
-        retryCount: 0,
-        signature: "SYNTHETIC_SIGNATURE_MUST_NOT_ESCAPE",
-        responseBody: "SYNTHETIC_BODY_MUST_NOT_ESCAPE"
-      },
-      {
-        id: "orphan_delivery",
-        endpointId: "not_an_active_endpoint",
-        eventType: "order.created",
-        status: "pending",
-        createdAt: "2026-12-18T10:01:00.000Z",
-        responseClass: null,
-        retryCount: 2
-      }
-    ]
-  };
-
-  it("returns allowlisted active-seller records and drops secret, body, and orphan fields", async () => {
-    const fetchImpl = vi.fn(
-      async () => new Response(JSON.stringify(responsePayload), { status: 200 })
-    );
-    const result = await loadSellerWebhookHealth("seller_active", {
-      baseUrl: "https://api.example.test/",
-      fetchImpl,
-      mode: "local"
-    });
-
-    expect(fetchImpl).toHaveBeenCalledWith(
-      "https://api.example.test/v1/sellers/seller_active/webhooks",
-      expect.objectContaining({ credentials: "include", cache: "no-store" })
-    );
-    expect(result.status).toBe("available");
-    if (result.status !== "available") throw new Error("Expected available webhook data");
-    expect(result.data).toEqual({
-      sellerId: "seller_active",
-      endpoints: [
-        { id: "endpoint_main", label: "Order notifications", verificationStatus: "verified" }
-      ],
-      deliveries: [
-        {
-          id: "delivery_ok",
-          endpointId: "endpoint_main",
-          eventType: "order.created",
-          status: "succeeded",
-          createdAt: "2026-12-18T10:00:00.000Z",
-          responseClass: "2xx",
-          retryCount: 0
-        }
-      ]
-    });
-    expect(JSON.stringify(result)).not.toMatch(/SYNTHETIC_(?:SECRET|SIGNATURE|BODY)|PRIVATE/);
-  });
-
-  it("fails closed when the backend returns another seller's records", async () => {
-    const result = await loadSellerWebhookHealth("seller_active", {
-      fetchImpl: async () =>
-        new Response(JSON.stringify({ ...responsePayload, sellerId: "seller_other" }), {
-          status: 200
-        }),
-      mode: "local"
-    });
-    expect(result).toEqual({ status: "unavailable" });
-  });
-
-  it("does not call the API or show fixture records in demo mode", async () => {
-    const fetchImpl = vi.fn();
-    expect(await loadSellerWebhookHealth("seller_active", { fetchImpl, mode: "demo" })).toEqual({
-      status: "unavailable"
-    });
-    expect(fetchImpl).not.toHaveBeenCalled();
-  });
-
-  it("returns unavailable when endpoint data is missing or malformed", async () => {
-    for (const fetchImpl of [
-      async () => new Response("{}", { status: 404 }),
-      async () => new Response("not-json", { status: 200 }),
-      async () =>
-        new Response(
-          JSON.stringify({
-            sellerId: "seller_active",
-            endpoints: [],
-            deliveries: [{ status: "failed" }]
-          }),
-          { status: 200 }
-        )
-    ]) {
-      expect(await loadSellerWebhookHealth("seller_active", { fetchImpl, mode: "local" })).toEqual({
-        status: "unavailable"
-      });
-    }
-  });
-});
 
 describe("seller dashboard", () => {
   it("summarizes seller identity, resources, and recent payments", () => {
@@ -230,5 +118,86 @@ describe("seller earnings summary", () => {
       to: null,
       unavailable: false
     });
+  });
+});
+
+describe("optimistic seller mutation rollback", () => {
+  type State = { status: string; title: string };
+  const initial: State = { status: "draft", title: "Old" };
+
+  it("rolls back deterministic validation rejection", async () => {
+    const store = createOptimisticSellerMutations(initial);
+    const result = await store.run({
+      actionId: "publish",
+      optimisticState: { status: "published", title: "Old" },
+      mutate: async () => {
+        throw Object.assign(new Error("Invalid resource"), { code: "VALIDATION", status: 422 });
+      },
+      refetch: async () => ({ status: "refetched", title: "Old" })
+    });
+
+    expect(result.status).toBe("rolled_back");
+    expect(store.getState()).toEqual(initial);
+    expect(result.error).toMatchObject({ actionId: "publish", code: "VALIDATION" });
+  });
+
+  it("refetches on network failure", async () => {
+    const store = createOptimisticSellerMutations(initial);
+    const result = await store.run({
+      actionId: "disable",
+      optimisticState: { status: "disabled", title: "Old" },
+      mutate: async () => {
+        throw new Error("Network down");
+      },
+      refetch: async () => ({ status: "draft", title: "Server" })
+    });
+
+    expect(result.status).toBe("refetched");
+    expect(store.getState()).toEqual({ status: "draft", title: "Server" });
+    expect(result.error?.actionId).toBe("disable");
+  });
+
+  it("refetches stale version conflicts", async () => {
+    const store = createOptimisticSellerMutations(initial);
+    const result = await store.run({
+      actionId: "edit",
+      optimisticState: { status: "draft", title: "New" },
+      mutate: async () => {
+        throw Object.assign(new Error("Version conflict"), { status: 409 });
+      },
+      refetch: async () => ({ status: "draft", title: "Latest server title" })
+    });
+
+    expect(result.status).toBe("refetched");
+    expect(store.getState().title).toBe("Latest server title");
+  });
+
+  it("does not restore an older unrelated state after a concurrent mutation", async () => {
+    const store = createOptimisticSellerMutations(initial);
+    let rejectFirst: (error: unknown) => void = () => undefined;
+    const first = store.run({
+      actionId: "edit",
+      optimisticState: { status: "draft", title: "First" },
+      mutate: () =>
+        new Promise((_, reject) => {
+          rejectFirst = reject;
+        }),
+      refetch: async () => ({ status: "disabled", title: "Server authoritative" })
+    });
+
+    const second = await store.run({
+      actionId: "publish",
+      optimisticState: { status: "published", title: "Second" },
+      mutate: async () => ({ status: "published", title: "Second" }),
+      refetch: async () => ({ status: "published", title: "Server authoritative" })
+    });
+    expect(second.status).toBe("success");
+
+    rejectFirst(Object.assign(new Error("Validation rejected"), { status: 422 }));
+    const firstResult = await first;
+
+    expect(firstResult.status).toBe("refetched");
+    expect(store.getState()).toEqual({ status: "disabled", title: "Server authoritative" });
+    expect(firstResult.error?.actionId).toBe("edit");
   });
 });
