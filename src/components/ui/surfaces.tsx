@@ -10,6 +10,19 @@ import { Card, CardBody } from "./card";
  * Shows a spinning loader when motion is enabled, or a static icon when reduced-motion is preferred.
  * The visual intent (indicating loading) is preserved either way.
  */
+/**
+ * Announces a concise table summary to assistive technology without reading
+ * every row again. The summary text should describe filters, row counts,
+ * key statuses, and pagination state.
+ */
+export function ScreenReaderSummary({ id, children }: { id: string; children: React.ReactNode }) {
+  return (
+    <p aria-atomic="true" aria-live="polite" className="sr-only" id={id} role="status">
+      {children}
+    </p>
+  );
+}
+
 export function LoadingState({ label = "Loading" }: { label?: string }) {
   const { enableMotion } = useMotion();
 

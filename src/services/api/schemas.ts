@@ -85,6 +85,7 @@ export type ErrorCode = z.infer<typeof errorCodeSchema>;
 
 export const healthSchema = z.object({
   app: z.string(),
+  latencyMs: z.number().int().nonnegative().optional(),
   ok: z.boolean(),
   service: z.string()
 });
@@ -122,6 +123,7 @@ export type CapabilityDocument = z.infer<typeof capabilityDocumentSchema>;
 
 export const readinessCheckSchema = z.object({
   detail: z.string().optional(),
+  latencyMs: z.number().int().nonnegative().optional(),
   status: z.enum(["ready", "unavailable", "not_required"])
 });
 
@@ -163,22 +165,15 @@ export const assetMetadataSchema = z.object({
     .max(7, "Decimals must not exceed 7"),
   issuer: z
     .string()
-    .refine(
-      isValidStellarAccountAddress,
-      "Issuer must be a valid Stellar account address"
-    )
+    .refine(isValidStellarAccountAddress, "Issuer must be a valid Stellar account address")
     .optional(),
-  symbol: z
-    .string()
-    .refine(isValidAssetCode, "Symbol must be 1-12 alphanumeric characters")
+  symbol: z.string().refine(isValidAssetCode, "Symbol must be 1-12 alphanumeric characters")
 });
 
 export type AssetMetadata = z.infer<typeof assetMetadataSchema>;
 
 const supportedAssetSchema = z.object({
-  code: z
-    .string()
-    .refine(isValidAssetCode, "Asset code must be 1-12 alphanumeric characters"),
+  code: z.string().refine(isValidAssetCode, "Asset code must be 1-12 alphanumeric characters"),
   contractId: z
     .string()
     .refine(
@@ -189,10 +184,7 @@ const supportedAssetSchema = z.object({
   decimals: z.number().int().min(0).max(7),
   issuer: z
     .string()
-    .refine(
-      isValidStellarAccountAddress,
-      "Issuer must be a valid Stellar account address"
-    )
+    .refine(isValidStellarAccountAddress, "Issuer must be a valid Stellar account address")
 });
 
 export const networksSchema = z.object({
@@ -343,6 +335,29 @@ export const resourceSchema = z.object({
 });
 
 export type Resource = z.infer<typeof resourceSchema>;
+
+export const resourceUnpublishImpactCategorySchema = z
+  .object({
+    count: z.number().int().nonnegative().optional(),
+    status: z.string().optional(),
+    summary: z.string().optional()
+  })
+  .passthrough();
+
+export const resourceUnpublishImpactSchema = z
+  .object({
+    activeStatus: resourceUnpublishImpactCategorySchema,
+    discovery: resourceUnpublishImpactCategorySchema,
+    observedAt: z.string(),
+    recentPaidActivity: resourceUnpublishImpactCategorySchema,
+    resourceId: z.string(),
+    resourceStatus: resourceStatusSchema.optional(),
+    resourceUpdatedAt: z.string().optional(),
+    webhook: resourceUnpublishImpactCategorySchema
+  })
+  .passthrough();
+
+export type ResourceUnpublishImpact = z.infer<typeof resourceUnpublishImpactSchema>;
 
 export const resourcePaymentSummarySchema = z.object({
   amount: z.string(),
@@ -524,11 +539,9 @@ export type SettlementRequest = z.infer<typeof settlementRequestSchema>;
  * Stellar transaction hashes are always 64 hexadecimal characters (SHA-256).
  * This pattern rejects synthetic identifiers like "upto-*" or other non-hex values.
  */
-const stellarTransactionHashSchema = z
-  .string()
-  .regex(/^[a-f0-9]{64}$/i, {
-    message: "Transaction hash must be a 64-character hexadecimal string (Stellar transaction format)"
-  });
+const stellarTransactionHashSchema = z.string().regex(/^[a-f0-9]{64}$/i, {
+  message: "Transaction hash must be a 64-character hexadecimal string (Stellar transaction format)"
+});
 
 export const settlementSchema = z.object({
   amount: z
@@ -683,6 +696,70 @@ export const resourceValidationResultSchema = z
 
 export type ResourceValidationResult = z.infer<typeof resourceValidationResultSchema>;
 
+const webhookRecordIdSchema = z.string().regex(/^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/);
+const webhookLabelSchema = z
+  .string()
+  .trim()
+  .min(1)
+  .max(80)
+  .refine(
+    (value) =>
+      !/https?:\/\//i.test(value) &&
+      !/\b(bearer|secret|signature|token|webhook[-_ ]?key)\b/i.test(value) &&
+      !/\b(?:whsec|sk|rk|pk|sig|key|token)[_-][A-Za-z0-9_-]{8,}\b/i.test(value) &&
+      !/(?:[A-F0-9]{32,}|[A-Za-z0-9+/_-]{40,}={0,2})/i.test(value)
+  );
+
+export const sellerWebhookEndpointSchema = z.object({
+  id: webhookRecordIdSchema,
+  label: webhookLabelSchema,
+  verificationStatus: z.enum(["verified", "unverified", "pending", "failed", "unknown"])
+});
+
+const webhookResponseClassSchema = z
+  .union([
+    z.number().int().min(100).max(599),
+    z.enum(["1xx", "2xx", "3xx", "4xx", "5xx", "unknown"])
+  ])
+  .transform((value) =>
+    typeof value === "number"
+      ? (`${Math.floor(value / 100)}xx` as "1xx" | "2xx" | "3xx" | "4xx" | "5xx")
+      : value
+  );
+
+export const sellerWebhookDeliverySchema = z.object({
+  createdAt: z.string().datetime({ offset: true }),
+  endpointId: webhookRecordIdSchema,
+  eventType: z
+    .string()
+    .min(1)
+    .max(100)
+    .regex(/^[A-Za-z0-9][A-Za-z0-9._:-]*$/),
+  id: webhookRecordIdSchema,
+  responseClass: webhookResponseClassSchema.nullable(),
+  retryCount: z.number().int().min(0).max(1000),
+  status: z
+    .string()
+    .trim()
+    .min(1)
+    .max(32)
+    .regex(/^[A-Za-z_-]+$/)
+});
+
+/**
+ * Allowlisted webhook response shape. Zod strips additional keys by default,
+ * so signatures, endpoint URLs, secrets, and response bodies never reach UI code.
+ */
+export const sellerWebhookHealthSchema = z.object({
+  deliveries: z.array(sellerWebhookDeliverySchema).max(500),
+  endpoints: z.array(sellerWebhookEndpointSchema).max(100),
+  sellerId: z.string().min(1).max(128)
+});
+
+export type SellerWebhookEndpoint = z.infer<typeof sellerWebhookEndpointSchema>;
+export type SellerWebhookDelivery = z.infer<typeof sellerWebhookDeliverySchema>;
+export type SellerWebhookHealth = z.infer<typeof sellerWebhookHealthSchema>;
+
 export const endpointTlsStatusSchema = z.enum([
   "valid",
   "expired",
@@ -702,3 +779,39 @@ export const endpointTlsCertificateSchema = z.object({
 });
 
 export type EndpointTlsCertificate = z.infer<typeof endpointTlsCertificateSchema>;
+
+export const reachabilityReasonCodeSchema = z.enum([
+  "OK",
+  "DNS_NOT_FOUND",
+  "CONNECTION_REFUSED",
+  "TIMEOUT",
+  "TLS_CERT_INVALID",
+  "TLS_HOSTNAME_MISMATCH",
+  "CORS_BLOCKED",
+  "POLICY_ROBOTS_DENIED",
+  "POLICY_PRIVATE_ADDRESS",
+  "POLICY_REDIRECT_NOT_ALLOWED",
+  "HTTP_4XX",
+  "HTTP_5XX",
+  "RATE_LIMITED",
+  "UNSUPPORTED_TARGET"
+]);
+
+export type ReachabilityReasonCode = z.infer<typeof reachabilityReasonCodeSchema>;
+
+export const endpointReachabilityResultSchema = z.object({
+  checkedAt: z.string(),
+  reachable: z.boolean(),
+  reasonCode: z.string().min(1)
+});
+
+export type EndpointReachabilityResult = z.infer<typeof endpointReachabilityResultSchema>;
+
+export const reachabilityProbeInputSchema = z.object({
+  network: networkIdSchema,
+  routeTemplate: z.string().trim().min(1).max(500),
+  type: resourceTypeSchema,
+  url: z.string().url().refine(isValidAbsoluteUrl, "URL must be an absolute HTTP(S) URL")
+});
+
+export type ReachabilityProbeInput = z.infer<typeof reachabilityProbeInputSchema>;
