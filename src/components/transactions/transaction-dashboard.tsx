@@ -41,11 +41,12 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardBody, CardHeader } from "@/components/ui/card";
 import { ColumnChooser, type ColumnOption } from "@/components/ui/column-chooser";
-import { EmptyState, ErrorState } from "@/components/ui/surfaces";
+import { EmptyState, ErrorState, ScreenReaderSummary } from "@/components/ui/surfaces";
 import { FormattedAmountDisplay } from "@/components/ui/formatted-amount";
 import type { NetworkId } from "@/config/networks";
 import { isDemoMode, loadRuntimeConfig } from "@/config/runtime";
 import { useCursorPagination } from "@/hooks/useCursorPagination";
+import { explorerAccountUrl } from "@/config/explorer";
 import {
   explorerTransactionUrl,
   isSyntheticTransactionId,
@@ -253,6 +254,61 @@ export function TransactionDashboard() {
     selectedSellers.length > 0 ||
     dateFrom !== "" ||
     dateTo !== "";
+
+  const transactionSummary = useMemo(() => {
+    const statusCounts = new Map<PaymentActivityStatus, number>();
+    for (const item of paginatedActivity) {
+      const itemStatus = paymentActivityStatus(item);
+      statusCounts.set(itemStatus, (statusCounts.get(itemStatus) ?? 0) + 1);
+    }
+
+    const statusParts = [...statusCounts.entries()]
+      .sort(([left], [right]) => left.localeCompare(right))
+      .map(([itemStatus, count]) => `${count} ${itemStatus}`);
+
+    const activeFilterParts: string[] = [];
+    if (network !== "all") activeFilterParts.push(`network ${network}`);
+    if (status !== "all") activeFilterParts.push(`status ${status}`);
+    if (selectedAssets.length > 0) activeFilterParts.push(`assets ${selectedAssets.join(", ")}`);
+    if (selectedSellers.length > 0) activeFilterParts.push(`${selectedSellers.length} seller(s)`);
+    if (dateFrom !== "") activeFilterParts.push(`from ${dateFrom}`);
+    if (dateTo !== "") activeFilterParts.push(`to ${dateTo}`);
+
+    const pageState =
+      hasPreviousPage || hasNextPage
+        ? `${hasPreviousPage ? "Previous page available" : "First page"}, ${
+            hasNextPage ? "next page available" : "last page"
+          }`
+        : "Only page";
+
+    const rowCount = paginatedActivity.length;
+    const resultPart =
+      rowCount === 0
+        ? "No transactions match the current filters."
+        : `${rowCount} transaction${rowCount === 1 ? "" : "s"} on this page. Statuses: ${
+            statusParts.length > 0 ? statusParts.join(", ") : "none"
+          }.`;
+
+    return {
+      filterPart:
+        activeFilterParts.length > 0
+          ? `Filtered by ${activeFilterParts.join("; ")}.`
+          : "No filters applied.",
+      pagePart: pageState,
+      resultPart
+    };
+  }, [
+    dateFrom,
+    dateTo,
+    hasNextPage,
+    hasPreviousPage,
+    network,
+    paginatedActivity,
+    selectedAssets,
+    selectedSellers,
+    status
+  ]);
+  const summaryText = `${transactionSummary.filterPart} ${transactionSummary.resultPart} ${transactionSummary.pagePart}.`;
 
   useEffect(() => {
     if (!filterValidation.success) {
@@ -676,6 +732,8 @@ export function TransactionDashboard() {
           </Card>
         ) : null}
 
+        <ScreenReaderSummary id="transaction-table-summary">{summaryText}</ScreenReaderSummary>
+
         {paginatedActivity.length === 0 && !isLoading ? (
           <EmptyState
             title="No transactions match the filters"
@@ -720,7 +778,7 @@ export function TransactionDashboard() {
                   </div>
                 </div>
               </CardHeader>
-              <CardBody className="relative overflow-x-auto">
+              <CardBody className="relative">
                 {isLoading && (
                   <div className="absolute inset-0 flex items-center justify-center rounded-md bg-white/50 backdrop-blur-sm z-10">
                     <div className="flex items-center gap-2 text-slate-600">
@@ -729,58 +787,119 @@ export function TransactionDashboard() {
                     </div>
                   </div>
                 )}
-                <table className="w-full min-w-[980px] text-left text-sm">
-                  <thead className="text-xs uppercase text-slate-500">
-                    <tr>
-                      {visibleColumns.includes("attempt") && (
-                        <th className="px-3 py-2 font-medium">Attempt</th>
-                      )}
-                      {visibleColumns.includes("seller") && (
-                        <th className="px-3 py-2 font-medium">Seller</th>
-                      )}
-                      {visibleColumns.includes("resource") && (
-                        <th className="px-3 py-2 font-medium">Resource</th>
-                      )}
-                      {visibleColumns.includes("status") && (
-                        <th className="px-3 py-2 font-medium">Status</th>
-                      )}
-                      {visibleColumns.includes("amount") && (
-                        <th className="px-3 py-2 font-medium">Amount</th>
-                      )}
-                      {visibleColumns.includes("created") && (
-                        <th className="px-3 py-2 font-medium">Created</th>
-                      )}
-                      {visibleColumns.includes("failure") && (
-                        <th className="px-3 py-2 font-medium">Failure</th>
-                      )}
-                      {visibleColumns.includes("evidence") && (
-                        <th className="px-3 py-2 font-medium">Evidence</th>
-                      )}
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-slate-200">
-                    {paginatedActivity.map((item) => {
-                      const session = item.receipt?.correlationId;
-                      const retry = session
-                        ? paginatedActivity.find(
-                            (candidate) =>
-                              candidate.attempt.id !== item.attempt.id &&
-                              candidate.receipt?.correlationId === session
-                          )
-                        : undefined;
-                      return (
-                        <TransactionRow
-                          activity={item}
-                          compareWith={retry}
-                          key={item.attempt.id}
-                          onCompare={(other) => setComparison([item, other])}
-                          onOpenTransaction={handleOpenTransaction}
-                          visibleColumns={visibleColumns}
-                        />
-                      );
-                    })}
-                  </tbody>
-                </table>
+                <div
+                  aria-label="Scrollable payment activity table"
+                  className="overflow-x-auto"
+                  role="region"
+                  tabIndex={0}
+                >
+                  <table
+                    aria-describedby="transaction-table-summary"
+                    className="w-full min-w-[980px] text-left text-sm"
+                  >
+                    <caption className="sr-only">
+                      Payment activity transactions: {summaryText}
+                    </caption>
+                    <thead className="text-xs uppercase text-slate-500">
+                      <tr>
+                        {visibleColumns.includes("attempt") && (
+                          <th
+                            className="px-3 py-2 font-medium"
+                            id="transaction-head-attempt"
+                            scope="col"
+                          >
+                            Attempt
+                          </th>
+                        )}
+                        {visibleColumns.includes("seller") && (
+                          <th
+                            className="px-3 py-2 font-medium"
+                            id="transaction-head-seller"
+                            scope="col"
+                          >
+                            Seller
+                          </th>
+                        )}
+                        {visibleColumns.includes("resource") && (
+                          <th
+                            className="px-3 py-2 font-medium"
+                            id="transaction-head-resource"
+                            scope="col"
+                          >
+                            Resource
+                          </th>
+                        )}
+                        {visibleColumns.includes("status") && (
+                          <th
+                            className="px-3 py-2 font-medium"
+                            id="transaction-head-status"
+                            scope="col"
+                          >
+                            Status
+                          </th>
+                        )}
+                        {visibleColumns.includes("amount") && (
+                          <th
+                            className="px-3 py-2 font-medium"
+                            id="transaction-head-amount"
+                            scope="col"
+                          >
+                            Amount
+                          </th>
+                        )}
+                        {visibleColumns.includes("created") && (
+                          <th
+                            className="px-3 py-2 font-medium"
+                            id="transaction-head-created"
+                            scope="col"
+                          >
+                            Created
+                          </th>
+                        )}
+                        {visibleColumns.includes("failure") && (
+                          <th
+                            className="px-3 py-2 font-medium"
+                            id="transaction-head-failure"
+                            scope="col"
+                          >
+                            Failure
+                          </th>
+                        )}
+                        {visibleColumns.includes("evidence") && (
+                          <th
+                            className="px-3 py-2 font-medium"
+                            id="transaction-head-evidence"
+                            scope="col"
+                          >
+                            Evidence
+                          </th>
+                        )}
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-200">
+                      {paginatedActivity.map((item) => {
+                        const session = item.receipt?.correlationId;
+                        const retry = session
+                          ? paginatedActivity.find(
+                              (candidate) =>
+                                candidate.attempt.id !== item.attempt.id &&
+                                candidate.receipt?.correlationId === session
+                            )
+                          : undefined;
+                        return (
+                          <TransactionRow
+                            activity={item}
+                            compareWith={retry}
+                            key={item.attempt.id}
+                            onCompare={(other) => setComparison([item, other])}
+                            onOpenTransaction={handleOpenTransaction}
+                            visibleColumns={visibleColumns}
+                          />
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
               </CardBody>
 
               {/* Pagination controls */}
@@ -897,8 +1016,11 @@ function TransactionRow({
         </td>
       )}
       {visibleColumns.includes("status") && (
-        <td className="px-3 py-3">
-          <Badge tone={transactionTone(status)}>{status}</Badge>
+        <td className="px-3 py-3" headers="transaction-head-status">
+          <Badge tone={transactionTone(status)}>
+            <span className="sr-only">Status: </span>
+            {status}
+          </Badge>
         </td>
       )}
       {visibleColumns.includes("amount") && (
@@ -945,6 +1067,19 @@ function TransactionRow({
                 {activity.receipt.id}
               </Link>
             ) : null}
+            {explorerAccountUrl(activity.attempt.network, activity.attempt.payTo) ? (
+              <a
+                className="inline-flex min-h-9 items-center gap-2 rounded-md border border-slate-300 bg-white px-2 text-slate-700 hover:bg-slate-50"
+                href={
+                  explorerAccountUrl(activity.attempt.network, activity.attempt.payTo) ?? undefined
+                }
+                rel="noreferrer"
+                target="_blank"
+              >
+                <ExternalLink aria-hidden="true" className="h-4 w-4" />
+                {shortHash(activity.attempt.payTo)}
+              </a>
+            ) : null}
             {transactionHash ? (
               isSyntheticTransactionId(transactionHash) ? (
                 <div className="inline-flex min-h-9 items-center gap-2 rounded-md border border-amber-300 bg-amber-50 px-2 text-amber-700">
@@ -954,7 +1089,9 @@ function TransactionRow({
               ) : isValidTransactionHash(transactionHash) ? (
                 <a
                   className="inline-flex min-h-9 items-center gap-2 rounded-md border border-slate-300 bg-white px-2 text-slate-700 hover:bg-slate-50"
-                  href={explorerTransactionUrl(activity.attempt.network, transactionHash) || ""}
+                  href={
+                    explorerTransactionUrl(activity.attempt.network, transactionHash) ?? undefined
+                  }
                   rel="noreferrer"
                   target="_blank"
                 >

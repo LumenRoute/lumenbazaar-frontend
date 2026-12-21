@@ -9,6 +9,7 @@ import { Card, CardBody, CardHeader } from "@/components/ui/card";
 import { useQuery } from "@tanstack/react-query";
 import { apiClient } from "@/services/api/client";
 import { networkIdSchema, type NetworkId, stellarNetworks } from "@/config/networks";
+import { parseTokenAmount } from "@/services/payments";
 import { type ResourceDraft } from "@/services/resource-creation";
 
 type ResourceWizardPricingProps = {
@@ -20,7 +21,6 @@ type ResourceWizardPricingProps = {
 };
 
 const STELLAR_ADDRESS_REGEX = /^G[A-Z2-7]{55}$/;
-const EXACT_AMOUNT_REGEX = /^(?:0|[1-9]\d*)(?:\.\d{1,7})?$/;
 
 export type PricingAsset = {
   code: string;
@@ -57,12 +57,20 @@ export function validatePricingDraft(
     errors.assetCode = "Asset must be supported on the selected network";
   }
 
+  const selectedAsset = availableAssets.find(
+    (asset) =>
+      asset.code.toUpperCase() === draft.assetCode?.trim().toUpperCase() &&
+      asset.issuer === draft.assetIssuer?.trim()
+  );
+  const amountDecimals = selectedAsset?.decimals ?? 7;
+
   if (!draft.amount?.trim()) {
     errors.amount = "Amount is required";
-  } else if (!EXACT_AMOUNT_REGEX.test(draft.amount.trim())) {
-    errors.amount = "Amount must be a positive decimal with up to 7 decimal places";
-  } else if (amountToStroops(draft.amount) <= 0n) {
-    errors.amount = "Amount must be greater than zero";
+  } else {
+    const parsedAmount = parseTokenAmount(draft.amount, amountDecimals);
+    if (!parsedAmount.ok) {
+      errors.amount = parsedAmount.error;
+    }
   }
 
   if (!draft.payTo?.trim()) {
@@ -118,6 +126,17 @@ export function ResourceWizardPricing({
 
   function handleNext() {
     if (validateForm()) {
+      const selectedAsset = availableAssets.find(
+        (asset) =>
+          asset.code.toUpperCase() === draft.assetCode?.trim().toUpperCase() &&
+          asset.issuer === draft.assetIssuer?.trim()
+      );
+      const parsedAmount = draft.amount
+        ? parseTokenAmount(draft.amount, selectedAsset?.decimals ?? 7)
+        : undefined;
+      if (parsedAmount?.ok && parsedAmount.value !== draft.amount) {
+        onUpdate({ amount: parsedAmount.value });
+      }
       onNext();
     }
   }
@@ -200,10 +219,14 @@ export function ResourceWizardPricing({
             </span>
             <div className="flex gap-2">
               <input
-                type="number"
+                type="text"
+                inputMode="decimal"
+                autoComplete="off"
+                name="amount"
+                spellCheck={false}
+                data-1p-ignore="true"
+                data-lpignore="true"
                 placeholder="0.00"
-                step="0.0001"
-                min="0"
                 value={draft.amount || ""}
                 onChange={(e) => onUpdate({ amount: e.target.value })}
                 className={`flex-1 rounded-md border px-3 py-2 text-sm outline-none transition-colors ${
@@ -216,7 +239,8 @@ export function ResourceWizardPricing({
             </div>
             {errors.amount ? <p className="text-xs text-red-600">{errors.amount}</p> : null}
             <p className="text-xs text-slate-500">
-              Amount charged per request in {draft.assetCode || "selected asset"}
+              Amount charged per request in {draft.assetCode || "selected asset"}. Use a period or
+              comma as the decimal separator; do not add grouping separators.
             </p>
           </label>
 
@@ -228,6 +252,11 @@ export function ResourceWizardPricing({
               <Wallet aria-hidden="true" className="h-4 w-4 text-slate-500" />
               <input
                 type="text"
+                autoComplete="off"
+                name="payTo"
+                spellCheck={false}
+                data-1p-ignore="true"
+                data-lpignore="true"
                 placeholder="GXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX"
                 value={draft.payTo || ""}
                 onChange={(e) => onUpdate({ payTo: e.target.value })}
@@ -287,9 +316,4 @@ function assetIsAvailable(assets: PricingAsset[], code: string, issuer: string) 
     (asset) =>
       asset.code.toUpperCase() === code.trim().toUpperCase() && asset.issuer === issuer.trim()
   );
-}
-
-function amountToStroops(amount: string) {
-  const [wholePart = "0", decimalPart = ""] = amount.trim().split(".");
-  return BigInt(wholePart) * 10_000_000n + BigInt(decimalPart.padEnd(7, "0"));
 }

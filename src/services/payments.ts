@@ -7,7 +7,8 @@ import {
   type DemoPaymentAttempt,
   type DemoSettlement
 } from "@/fixtures/lumenbazaar";
-import { getNetworkConfig, type NetworkId } from "@/config/networks";
+import type { NetworkId } from "@/config/networks";
+import { buildExplorerUrl, isValidTransactionId } from "@/config/explorer";
 import { apiClient, type LumenBazaarApiClient } from "@/services/api/client";
 import type {
   Receipt,
@@ -19,6 +20,7 @@ import type {
 import type { RuntimeEnvironment } from "@/config/runtime";
 import { sha256Hex } from "@/lib/checksum";
 import { currentRuntimeMode, requireDemoMode } from "@/services/runtime-mode";
+import { getRollbackDemoResource } from "@/services/resource-rollback";
 
 export type PaymentActivityStatus = DemoPaymentAttempt["status"] | DemoSettlement["status"];
 
@@ -75,6 +77,22 @@ export function getActivePollingCount(): { timers: number; listeners: number } {
     timers: activePollingTimers.size,
     listeners: activePollingListeners.size
   };
+}
+
+/**
+ * Payment polling follows the documented terminal-safety policy: pause while
+ * the tab is hidden, resume with jitter, and never poll terminal states.
+ */
+export const PAYMENT_POLLING_POLICY = {
+  pauseWhenHidden: true,
+  resumeWithJitter: true,
+  skipTerminalStates: true
+} as const;
+
+export function isTerminalPaymentStatus(status: string | null | undefined): boolean {
+  return (
+    status === "settled" || status === "failed" || status === "confirmed" || status === "finalized"
+  );
 }
 
 export function resetPollingLeakTrackers(): void {
@@ -490,11 +508,7 @@ export function paymentActivityStatus(activity: PaymentActivity) {
  * @returns true if the hash is a valid 64-char hex string, false for synthetic/invalid identifiers
  */
 export function isValidTransactionHash(hash: string | null | undefined): hash is string {
-  if (!hash || typeof hash !== "string") {
-    return false;
-  }
-  // Stellar transaction hashes are exactly 64 hexadecimal characters
-  return /^[a-f0-9]{64}$/i.test(hash);
+  return isValidTransactionId(hash);
 }
 
 /**
@@ -544,10 +558,7 @@ export function explorerTransactionUrl(
   network: NetworkId,
   transactionHash: string | null | undefined
 ): string | null {
-  if (!isValidTransactionHash(transactionHash)) {
-    return null;
-  }
-  return `${getNetworkConfig(network).explorerUrl}/tx/${transactionHash}`;
+  return buildExplorerUrl(network, "transaction", transactionHash);
 }
 
 /**
@@ -577,6 +588,93 @@ export function formatPaymentAmount(amount: string, assetCode: string) {
   }
 
   return `${amount} ${assetCode}`;
+}
+
+export type TokenAmountParseResult = { ok: true; value: string } | { ok: false; error: string };
+
+/**
+ * Parses user-entered token amounts without silently changing decimal meaning
+ * or precision. Both "." and "," act as explicit decimal separators. Grouping
+ * separators and mixed separators are rejected so ambiguous input never maps
+ * to a different amount.
+ */
+export function parseTokenAmount(raw: string, decimals: number = 7): TokenAmountParseResult {
+  const trimmed = raw.trim();
+
+  if (trimmed.length === 0) {
+    return { ok: false, error: "Amount is required" };
+  }
+
+  if (trimmed.includes(" ")) {
+    return {
+      ok: false,
+      error: "Amount must not include spaces or grouping separators"
+    };
+  }
+
+  if (trimmed.includes(".") && trimmed.includes(",")) {
+    return {
+      ok: false,
+      error:
+        "Amount is ambiguous: use either a period or a comma as the decimal separator, not both"
+    };
+  }
+
+  const separator = trimmed.includes(",") ? "," : ".";
+  const parts = trimmed.split(separator);
+
+  if (parts.length > 2) {
+    return {
+      ok: false,
+      error: "Amount is ambiguous: remove grouping separators and use one decimal separator"
+    };
+  }
+
+  const [whole = "", fraction = ""] = parts;
+
+  if (!/^\d+$/.test(whole) || (parts.length === 2 && !/^\d+$/.test(fraction))) {
+    return {
+      ok: false,
+      error: "Amount must be a positive decimal number"
+    };
+  }
+
+  const trimmedFraction = fraction.replace(/0+$/, "");
+  const safeDecimals = Math.max(0, Math.floor(decimals));
+
+  if (trimmedFraction.length > safeDecimals) {
+    return {
+      ok: false,
+      error: `Amount must be a positive decimal with at most ${safeDecimals} decimal places`
+    };
+  }
+
+  const normalizedWhole = whole.replace(/^0+(?=\d)/, "");
+  const normalized = trimmedFraction ? `${normalizedWhole}.${trimmedFraction}` : normalizedWhole;
+
+  if (/^0$/.test(normalized)) {
+    return { ok: false, error: "Amount must be greater than zero" };
+  }
+
+  return { ok: true, value: normalized };
+}
+
+/**
+ * Formats a canonical decimal string for display in a locale without rounding.
+ * Display formatting is separate from canonical input handling.
+ */
+export function formatTokenAmountForDisplay(
+  canonicalAmount: string,
+  locale: string = "en-US"
+): string {
+  const parsed = parseTokenAmount(canonicalAmount, 18);
+  if (!parsed.ok) return canonicalAmount;
+
+  const decimalSeparator =
+    new Intl.NumberFormat(locale).formatToParts(1.1).find((part) => part.type === "decimal")
+      ?.value ?? ".";
+
+  return parsed.value.replace(".", decimalSeparator);
 }
 
 /**
@@ -645,7 +743,7 @@ function demoPaymentResources() {
     ...new Map(
       demoPaymentAttempts.map((attempt) => [
         attempt.resourceId,
-        findDemoResource(attempt.resourceId)
+        getRollbackDemoResource(attempt.resourceId) ?? findDemoResource(attempt.resourceId)
       ])
     ).values()
   ].filter((resource): resource is Resource => resource !== undefined);

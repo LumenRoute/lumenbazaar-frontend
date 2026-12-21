@@ -5,6 +5,7 @@ import {
   jsonObjectSchema,
   resourceTypeSchema,
   type CreateResourceInput,
+  type EndpointReachabilityResult,
   type ResourceType
 } from "@/services/api/schemas";
 
@@ -180,7 +181,11 @@ export function resolveLocalRef(ref: string, document: Record<string, unknown>):
   return current;
 }
 
-export function resolveSchemaRefs(schema: unknown, document: Record<string, unknown>, seen = new Set<unknown>()): JsonObject {
+export function resolveSchemaRefs(
+  schema: unknown,
+  document: Record<string, unknown>,
+  seen = new Set<unknown>()
+): JsonObject {
   if (typeof schema !== "object" || schema === null) {
     return { type: "object" };
   }
@@ -213,9 +218,7 @@ export function resolveSchemaRefs(schema: unknown, document: Record<string, unkn
       result["items"] = resolveSchemaRefs(value, document, seen);
     } else if (Array.isArray(value)) {
       result[key] = value.map((item) =>
-        typeof item === "object" && item !== null
-          ? resolveSchemaRefs(item, document, seen)
-          : item
+        typeof item === "object" && item !== null ? resolveSchemaRefs(item, document, seen) : item
       );
     } else if (value && typeof value === "object") {
       result[key] = resolveSchemaRefs(value, document, seen);
@@ -312,7 +315,8 @@ export function parseOpenApiDocument(raw: string): OpenApiOperationSummary[] {
             name: paramObj["name"],
             in: typeof paramObj["in"] === "string" ? paramObj["in"] : "query",
             required: Boolean(paramObj["required"]),
-            description: typeof paramObj["description"] === "string" ? paramObj["description"] : undefined,
+            description:
+              typeof paramObj["description"] === "string" ? paramObj["description"] : undefined,
             schema: paramObj["schema"] ? resolveSchemaRefs(paramObj["schema"], doc) : undefined
           });
         }
@@ -359,7 +363,10 @@ export function parseOpenApiDocument(raw: string): OpenApiOperationSummary[] {
   }
 
   if (operations.length === 0) {
-    throw new OpenApiImportError("NO_OPERATIONS", "No valid operations found in the OpenAPI document.");
+    throw new OpenApiImportError(
+      "NO_OPERATIONS",
+      "No valid operations found in the OpenAPI document."
+    );
   }
 
   return operations;
@@ -368,7 +375,11 @@ export function parseOpenApiDocument(raw: string): OpenApiOperationSummary[] {
 /**
  * Maps an extracted OpenAPI operation into resource draft fields.
  */
-export function applyOperationToDraft(draft: ResourceDraft, operation: OpenApiOperationSummary, baseUrl = ""): ResourceDraft {
+export function applyOperationToDraft(
+  draft: ResourceDraft,
+  operation: OpenApiOperationSummary,
+  baseUrl = ""
+): ResourceDraft {
   const name = operation.summary || operation.operationId;
   const description = operation.description || `Operation ${operation.method} ${operation.path}`;
 
@@ -377,7 +388,10 @@ export function applyOperationToDraft(draft: ResourceDraft, operation: OpenApiOp
   const inputRequired: string[] = [];
 
   for (const param of operation.parameters) {
-    inputProperties[param.name] = param.schema || { type: "string", description: param.description };
+    inputProperties[param.name] = param.schema || {
+      type: "string",
+      description: param.description
+    };
     if (param.required) {
       inputRequired.push(param.name);
     }
@@ -605,8 +619,12 @@ export function duplicateResourceToDraft(resource: Resource): ResourceDraft {
     assetIssuer: resource.assetIssuer,
     amount: resource.amount,
     payTo: resource.payTo,
-    inputSchema: resource.inputSchema ? JSON.parse(JSON.stringify(resource.inputSchema)) : undefined,
-    outputSchema: resource.outputSchema ? JSON.parse(JSON.stringify(resource.outputSchema)) : undefined,
+    inputSchema: resource.inputSchema
+      ? JSON.parse(JSON.stringify(resource.inputSchema))
+      : undefined,
+    outputSchema: resource.outputSchema
+      ? JSON.parse(JSON.stringify(resource.outputSchema))
+      : undefined,
     extensions: resource.extensions ? JSON.parse(JSON.stringify(resource.extensions)) : undefined,
     createdAt: now,
     updatedAt: now,
@@ -757,4 +775,177 @@ export function clearDraftFromStorage(): void {
   if (typeof window !== "undefined") {
     localStorage.removeItem(DRAFT_STORAGE_KEY);
   }
+}
+
+/**
+ * Pre-publish endpoint reachability rules (issue 189).
+ *
+ * The browser never probes seller endpoints directly. It submits only public
+ * target fields to the backend safe probe and classifies the stable reason
+ * code. Hard policy and TLS failures block publication; transient failures are
+ * reported with retry guidance. Any unrecognized reason code fails closed.
+ */
+export const REACHABILITY_RESULT_TTL_MS = 5 * 60 * 1000;
+
+export type ReachabilityClassification =
+  | "reachable"
+  | "transient_failure"
+  | "policy_failure"
+  | "tls_failure"
+  | "cors_failure";
+
+export type ReachabilityClassificationRule = {
+  blocksPublish: boolean;
+  classification: ReachabilityClassification;
+  guidance: string;
+  label: string;
+};
+
+const reachabilityRules: Record<string, ReachabilityClassificationRule> = {
+  OK: {
+    blocksPublish: false,
+    classification: "reachable",
+    guidance: "The endpoint responded to the safe probe.",
+    label: "Reachable"
+  },
+  DNS_NOT_FOUND: {
+    blocksPublish: false,
+    classification: "transient_failure",
+    guidance: "Check the hostname and DNS records, then retry the check.",
+    label: "Host not found"
+  },
+  CONNECTION_REFUSED: {
+    blocksPublish: false,
+    classification: "transient_failure",
+    guidance: "Confirm the endpoint server is running and accepting connections, then retry.",
+    label: "Connection refused"
+  },
+  TIMEOUT: {
+    blocksPublish: false,
+    classification: "transient_failure",
+    guidance: "The endpoint did not respond in time. Retry after checking its availability.",
+    label: "Timed out"
+  },
+  HTTP_5XX: {
+    blocksPublish: false,
+    classification: "transient_failure",
+    guidance: "The endpoint returned a server error. Retry after the endpoint recovers.",
+    label: "Server error"
+  },
+  RATE_LIMITED: {
+    blocksPublish: false,
+    classification: "transient_failure",
+    guidance: "The endpoint rate limited the probe. Wait briefly and retry.",
+    label: "Rate limited"
+  },
+  HTTP_4XX: {
+    blocksPublish: false,
+    classification: "transient_failure",
+    guidance: "The endpoint rejected the probe request. Check the route template and retry.",
+    label: "Request rejected"
+  },
+  TLS_CERT_INVALID: {
+    blocksPublish: true,
+    classification: "tls_failure",
+    guidance:
+      "Replace the endpoint certificate with a valid trusted certificate before publishing.",
+    label: "TLS certificate invalid"
+  },
+  TLS_HOSTNAME_MISMATCH: {
+    blocksPublish: true,
+    classification: "tls_failure",
+    guidance: "Issue a certificate that matches the endpoint hostname before publishing.",
+    label: "TLS hostname mismatch"
+  },
+  CORS_BLOCKED: {
+    blocksPublish: true,
+    classification: "cors_failure",
+    guidance: "Allow the marketplace origin in the endpoint CORS policy before publishing.",
+    label: "CORS blocked"
+  },
+  POLICY_ROBOTS_DENIED: {
+    blocksPublish: true,
+    classification: "policy_failure",
+    guidance:
+      "The endpoint policy denies automated probes. Remove the policy block before publishing.",
+    label: "Policy blocked"
+  },
+  POLICY_PRIVATE_ADDRESS: {
+    blocksPublish: true,
+    classification: "policy_failure",
+    guidance: "The endpoint resolves to a private or local address, which cannot be published.",
+    label: "Private address blocked"
+  },
+  POLICY_REDIRECT_NOT_ALLOWED: {
+    blocksPublish: true,
+    classification: "policy_failure",
+    guidance:
+      "The endpoint redirects to a disallowed target. Use the final public URL before publishing.",
+    label: "Redirect blocked"
+  },
+  UNSUPPORTED_TARGET: {
+    blocksPublish: true,
+    classification: "policy_failure",
+    guidance: "The endpoint target is not supported. Use an absolute public HTTP or HTTPS URL.",
+    label: "Unsupported target"
+  }
+};
+
+export type ReachabilityAssessment = {
+  blocksPublish: boolean;
+  classification: ReachabilityClassification;
+  classificationLabel: string;
+  expired: boolean;
+  fresh: boolean;
+  guidance: string;
+  reasonCode: string;
+  reachable: boolean;
+};
+
+export function assessReachabilityResult(
+  result: EndpointReachabilityResult,
+  now: number = Date.now()
+): ReachabilityAssessment {
+  const rule = reachabilityRules[result.reasonCode];
+  const checkedAtMs = Date.parse(result.checkedAt);
+  const ageMs = Number.isNaN(checkedAtMs) ? Number.POSITIVE_INFINITY : now - checkedAtMs;
+  const fresh = ageMs >= -60_000 && ageMs <= REACHABILITY_RESULT_TTL_MS;
+
+  if (rule === undefined) {
+    return {
+      blocksPublish: true,
+      classification: "policy_failure",
+      classificationLabel: "Unknown probe result",
+      expired: !fresh,
+      fresh,
+      guidance: "The probe returned an unrecognized reason code. Run the check again.",
+      reasonCode: "UNKNOWN_REASON",
+      reachable: false
+    };
+  }
+
+  return {
+    blocksPublish: rule.blocksPublish || (rule.classification === "reachable" && !result.reachable),
+    classification: rule.classification,
+    classificationLabel: rule.label,
+    expired: !fresh,
+    fresh,
+    guidance: rule.guidance,
+    reasonCode: result.reasonCode,
+    reachable: result.reachable
+  };
+}
+
+export function reachabilityPayloadSignature(input: {
+  network?: string;
+  routeTemplate: string;
+  type: string;
+  url: string;
+}) {
+  return JSON.stringify([
+    input.type,
+    input.url.trim(),
+    input.routeTemplate.trim(),
+    input.network ?? ""
+  ]);
 }

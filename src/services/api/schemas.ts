@@ -85,6 +85,7 @@ export type ErrorCode = z.infer<typeof errorCodeSchema>;
 
 export const healthSchema = z.object({
   app: z.string(),
+  latencyMs: z.number().int().nonnegative().optional(),
   ok: z.boolean(),
   service: z.string()
 });
@@ -122,6 +123,7 @@ export type CapabilityDocument = z.infer<typeof capabilityDocumentSchema>;
 
 export const readinessCheckSchema = z.object({
   detail: z.string().optional(),
+  latencyMs: z.number().int().nonnegative().optional(),
   status: z.enum(["ready", "unavailable", "not_required"])
 });
 
@@ -777,3 +779,39 @@ export const endpointTlsCertificateSchema = z.object({
 });
 
 export type EndpointTlsCertificate = z.infer<typeof endpointTlsCertificateSchema>;
+
+export const reachabilityReasonCodeSchema = z.enum([
+  "OK",
+  "DNS_NOT_FOUND",
+  "CONNECTION_REFUSED",
+  "TIMEOUT",
+  "TLS_CERT_INVALID",
+  "TLS_HOSTNAME_MISMATCH",
+  "CORS_BLOCKED",
+  "POLICY_ROBOTS_DENIED",
+  "POLICY_PRIVATE_ADDRESS",
+  "POLICY_REDIRECT_NOT_ALLOWED",
+  "HTTP_4XX",
+  "HTTP_5XX",
+  "RATE_LIMITED",
+  "UNSUPPORTED_TARGET"
+]);
+
+export type ReachabilityReasonCode = z.infer<typeof reachabilityReasonCodeSchema>;
+
+export const endpointReachabilityResultSchema = z.object({
+  checkedAt: z.string(),
+  reachable: z.boolean(),
+  reasonCode: z.string().min(1)
+});
+
+export type EndpointReachabilityResult = z.infer<typeof endpointReachabilityResultSchema>;
+
+export const reachabilityProbeInputSchema = z.object({
+  network: networkIdSchema,
+  routeTemplate: z.string().trim().min(1).max(500),
+  type: resourceTypeSchema,
+  url: z.string().url().refine(isValidAbsoluteUrl, "URL must be an absolute HTTP(S) URL")
+});
+
+export type ReachabilityProbeInput = z.infer<typeof reachabilityProbeInputSchema>;

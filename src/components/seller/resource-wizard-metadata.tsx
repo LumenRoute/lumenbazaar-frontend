@@ -8,6 +8,8 @@ import { Button } from "@/components/ui/button";
 import { Card, CardBody, CardHeader } from "@/components/ui/card";
 import {
   buildExampleFromSchema,
+  formatSchemaLintLocation,
+  lintResourceSchemas,
   prettyJson,
   validateResourceSchemas
 } from "@/components/resources/schema-utils";
@@ -47,6 +49,9 @@ export function ResourceWizardMetadata({
   const outputSchema = draft.outputSchema || DEFAULT_OUTPUT_SCHEMA;
 
   const validation = validateResourceSchemas(inputSchema, outputSchema);
+  const lintFindings = lintResourceSchemas(inputSchema, outputSchema);
+  const lintErrors = lintFindings.filter((finding) => finding.severity === "error");
+  const lintWarnings = lintFindings.filter((finding) => finding.severity === "warning");
   const inputExample = buildExampleFromSchema(inputSchema);
   const outputExample = buildExampleFromSchema(outputSchema);
 
@@ -109,8 +114,19 @@ export function ResourceWizardMetadata({
       newErrors.outputSchema = "Output schema must be a valid object schema";
     }
 
+    if (lintErrors.length > 0) {
+      if (lintErrors.some((finding) => finding.document === "input")) {
+        newErrors.inputSchema =
+          newErrors.inputSchema ?? "Fix blocking input schema errors before continuing";
+      }
+      if (lintErrors.some((finding) => finding.document === "output")) {
+        newErrors.outputSchema =
+          newErrors.outputSchema ?? "Fix blocking output schema errors before continuing";
+      }
+    }
+
     setErrors(newErrors);
-    return Object.keys(newErrors).length === 0;
+    return Object.keys(newErrors).length === 0 && lintErrors.length === 0;
   }
 
   function handleNext() {
@@ -183,15 +199,37 @@ export function ResourceWizardMetadata({
             </div>
           </div>
 
-          {/* Validation Status */}
-          {validation.messages.length > 0 ? (
-            <div className="rounded-md border border-amber-200 bg-amber-50 p-3">
-              <p className="text-xs font-medium text-amber-900">Schema validation</p>
-              {validation.messages.map((msg, idx) => (
-                <p key={idx} className="text-xs text-amber-800">
-                  • {msg}
-                </p>
-              ))}
+          {/* Lint feedback: blocking errors and advisory warnings */}
+          {lintFindings.length > 0 ? (
+            <div className="space-y-3">
+              {lintErrors.length > 0 ? (
+                <div className="rounded-md border border-red-200 bg-red-50 p-3" role="alert">
+                  <p className="text-xs font-semibold text-red-900">Blocking schema errors</p>
+                  <ul className="mt-1 space-y-1">
+                    {lintErrors.map((finding, idx) => (
+                      <li className="text-xs text-red-800" key={idx}>
+                        <span className="font-mono">{formatSchemaLintLocation(finding)}</span>{" "}
+                        <span className="font-medium">[{finding.rule}]</span> {finding.message}
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              ) : null}
+              {lintWarnings.length > 0 ? (
+                <div className="rounded-md border border-amber-200 bg-amber-50 p-3">
+                  <p className="text-xs font-semibold text-amber-900">
+                    Schema warnings (review only)
+                  </p>
+                  <ul className="mt-1 space-y-1">
+                    {lintWarnings.map((finding, idx) => (
+                      <li className="text-xs text-amber-800" key={idx}>
+                        <span className="font-mono">{formatSchemaLintLocation(finding)}</span>{" "}
+                        <span className="font-medium">[{finding.rule}]</span> {finding.message}
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              ) : null}
             </div>
           ) : null}
 

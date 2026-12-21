@@ -10,11 +10,13 @@ import {
   conformanceRunsSchema,
   createResourceInputSchema,
   createSellerInputSchema,
+  endpointReachabilityResultSchema,
   healthSchema,
   listResourcesQuerySchema,
   networksSchema,
   paymentPayloadSchema,
   paymentVerificationSchema,
+  reachabilityProbeInputSchema,
   readinessSchema,
   receiptSchema,
   resourceSchema,
@@ -33,9 +35,11 @@ import {
   type ConformanceRun,
   type CreateResourceInput,
   type CreateSellerInput,
+  type EndpointReachabilityResult,
   type ListResourcesQuery,
   type PaymentPayload,
   type PaymentVerification,
+  type ReachabilityProbeInput,
   type Readiness,
   type Receipt,
   type Resource,
@@ -287,6 +291,19 @@ export class LumenBazaarApiClient {
       body: createResourceInputSchema.parse(input),
       method: "POST",
       schema: resourceSchema
+    });
+  }
+
+  /**
+   * Asks the backend to run a safe reachability probe against a seller endpoint.
+   * Only public target fields are sent; credentials, headers, and payment
+   * payloads are never included.
+   */
+  checkResourceReachability(input: ReachabilityProbeInput): Promise<EndpointReachabilityResult> {
+    return this.request("/v1/discovery/reachability-probe", {
+      body: reachabilityProbeInputSchema.parse(input),
+      method: "POST",
+      schema: endpointReachabilityResultSchema
     });
   }
 

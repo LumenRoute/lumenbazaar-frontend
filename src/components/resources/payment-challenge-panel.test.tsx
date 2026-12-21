@@ -8,6 +8,8 @@ import { apiClient } from "@/services/api/client";
 import * as authorization from "@/services/x402/authorization";
 import * as challenge from "@/services/x402/challenge";
 import type { ValidatedPaymentChallenge } from "@/services/x402/challenge";
+import { paidFlowCoordinator } from "@/services/x402/paid-flow";
+import * as wallets from "@/services/wallets";
 
 import { PaymentChallengePanel } from "./payment-challenge-panel";
 

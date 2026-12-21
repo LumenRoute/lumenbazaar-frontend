@@ -1,19 +1,20 @@
 "use client";
 
 import { QueryClientProvider } from "@tanstack/react-query";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useWallet } from "@/components/layout/network-status-provider";
 
 import { TelemetryProvider } from "@/app/telemetry-context";
 import { ThemeProvider } from "@/components/layout/theme-provider";
 import { MotionProvider } from "@/hooks/motion-context";
 import { NetworkStatusProvider } from "@/components/layout/network-status-provider";
+import { RouteTelemetry } from "@/components/layout/route-telemetry";
 import { SellerSessionProvider } from "@/components/seller/seller-session-provider";
 import { SchemaCompatibilityBanner } from "@/components/ui/surfaces";
 import { apiClient } from "@/services/api/client";
 import { useEffect, useState as useReactState } from "react";
 import { loadRuntimeConfig } from "@/config/runtime";
-import { createQueryClient } from "@/services/api/query";
+import { createQueryClient, installVisibilityPolling } from "@/services/api/query";
 import {
   createTelemetryService,
   ConsoleSink,
@@ -24,14 +25,14 @@ import type { ConsentStatus } from "@/services/telemetry/types";
 
 function initializeTelemetry(): TelemetryService {
   const config = loadRuntimeConfig();
-  const enabled = config.features.enableTelemetry;
+  const preference = loadTelemetryPreference();
+  const enabled = resolveTelemetryEnabled(config.features.enableTelemetry, preference);
 
-  // Determine consent status
-  let consentStatus: ConsentStatus = "disabled_by_config";
-  if (enabled) {
-    // For now, we don't have explicit user consent UI, so if config enables it, we enable it
-    consentStatus = "enabled";
-  }
+  const consentStatus: ConsentStatus = !config.features.enableTelemetry
+    ? "disabled_by_config"
+    : preference === "disabled"
+      ? "disabled_by_consent"
+      : "enabled";
 
   // Use console sink in development for visibility
   const isDev = typeof process !== "undefined" && process.env.NODE_ENV === "development";
@@ -83,6 +84,9 @@ const [schemaStatus, setSchemaStatus] = useState<"compatible" | "incompatible" |
   const config = loadRuntimeConfig();
   const [previousNetwork, setPreviousNetwork] = useState<string | null>(null);
   const wallet = useWallet();
+  const previousNetworkRef = useRef<string | null>(null);
+
+  useEffect(() => installVisibilityPolling(queryClient).dispose, [queryClient]);
 
   useEffect(() => {
     let mounted = true;
@@ -125,12 +129,12 @@ const [schemaStatus, setSchemaStatus] = useState<"compatible" | "incompatible" |
       queryClient.invalidateQueries({
         predicate: (query) => {
           const key = query.queryKey as string[];
-          return key.includes(previousNetwork);
+          return key.includes(previousNetworkRef.current as string);
         }
       });
     }
-    setPreviousNetwork(wallet.actualNetwork);
-  }, [wallet.actualNetwork, previousNetwork, queryClient]);
+    previousNetworkRef.current = currentNetwork;
+  }, [wallet.actualNetwork, queryClient]);
 
   function handleRefresh() {
     window.location.reload();
