@@ -3,17 +3,21 @@
 import { AlertCircle, CheckCircle2, AlertTriangle, Loader } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardBody, CardHeader } from "@/components/ui/card";
 import { formatSchemaLintLocation, lintResourceSchemas } from "@/components/resources/schema-utils";
 import { apiClient } from "@/services/api/client";
 import {
+  REACHABILITY_RESULT_TTL_MS,
   RESOURCE_PUBLISH_OMITTED_FIELDS,
   RESOURCE_PUBLISH_PUBLIC_FIELDS,
+  assessReachabilityResult,
   buildResourcePublishPayload,
+  reachabilityPayloadSignature,
   type ResourceDraft
 } from "@/services/resource-creation";
-import type { ResourceValidationResult } from "@/services/api/schemas";
+import type { EndpointReachabilityResult, ResourceValidationResult } from "@/services/api/schemas";
 
 import { useSellerSession } from "./seller-session-provider";
 
@@ -38,6 +42,13 @@ export function ResourceWizardPublish({
   const [publishing, setPublishing] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState(false);
+  const [reachability, setReachability] = useState<{
+    result: EndpointReachabilityResult;
+    signature: string;
+  } | null>(null);
+  const [checkingReachability, setCheckingReachability] = useState(false);
+  const [reachabilityError, setReachabilityError] = useState<string | null>(null);
+  const [clock, setClock] = useState(() => Date.now());
 
   // The preview and every request read this one normalized payload, so what a
   // seller reviews is exactly what validation and publish receive.
@@ -92,6 +103,60 @@ export function ResourceWizardPublish({
     validate();
   }, [payload]);
 
+  const payloadSignature = useMemo(
+    () => (payload === null ? null : reachabilityPayloadSignature(payload)),
+    [payload]
+  );
+  const reachabilityAssessment =
+    reachability === null ? null : assessReachabilityResult(reachability.result, clock);
+  const reachabilityMatches =
+    reachability !== null &&
+    payloadSignature !== null &&
+    reachability.signature === payloadSignature;
+  const reachabilityExpired = reachability !== null && reachabilityAssessment?.expired === true;
+  const reachabilityStale = reachability !== null && !reachabilityMatches;
+  const reachabilityBlocksPublish =
+    reachabilityAssessment !== null && reachabilityMatches && reachabilityAssessment.blocksPublish;
+  const mustRecheckReachability =
+    reachability !== null &&
+    (reachabilityExpired || reachabilityStale || reachabilityBlocksPublish);
+
+  useEffect(() => {
+    if (reachability === null) {
+      return;
+    }
+
+    const timer = window.setInterval(() => setClock(Date.now()), 30_000);
+    return () => window.clearInterval(timer);
+  }, [reachability]);
+
+  async function handleCheckReachability() {
+    if (payload === null) {
+      setReachabilityError("Complete the required publish fields before checking reachability.");
+      return;
+    }
+
+    setCheckingReachability(true);
+    setReachabilityError(null);
+    setClock(Date.now());
+
+    try {
+      const result = await apiClient.checkResourceReachability({
+        network: payload.network,
+        routeTemplate: payload.routeTemplate,
+        type: payload.type,
+        url: payload.url
+      });
+
+      setReachability({ result, signature: reachabilityPayloadSignature(payload) });
+    } catch (err) {
+      const message = err instanceof Error ? err.message : "Reachability check failed";
+      setReachabilityError(message);
+    } finally {
+      setCheckingReachability(false);
+    }
+  }
+
   async function handlePublish() {
     if (payload === null) {
       setError("Resource is incomplete. Please fix errors before publishing.");
@@ -105,6 +170,15 @@ export function ResourceWizardPublish({
 
     if (!validationResult?.valid) {
       setError("Resource validation failed. Please fix errors before publishing.");
+      return;
+    }
+
+    if (mustRecheckReachability) {
+      setError(
+        reachabilityBlocksPublish
+          ? "The endpoint reachability check found a blocking failure. Fix it and re-run the check."
+          : "The endpoint reachability result is stale. Run the check again before publishing."
+      );
       return;
     }
 
@@ -263,6 +337,64 @@ export function ResourceWizardPublish({
             </div>
           )}
 
+          {/* Pre-publish endpoint reachability (opt-in safe probe) */}
+          <div className="rounded-lg border border-slate-200 bg-slate-50 p-4">
+            <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+              <div>
+                <p className="text-sm font-medium text-slate-700">Endpoint reachability</p>
+                <p className="mt-1 text-xs text-slate-500">
+                  Opt-in check. The backend safely probes the public endpoint. No credentials are
+                  sent from the browser and nothing is published.
+                </p>
+              </div>
+              <Button
+                disabled={!canMutate || payload === null || checkingReachability || validating}
+                onClick={() => void handleCheckReachability()}
+                type="button"
+                variant="secondary"
+              >
+                {checkingReachability ? "Checking..." : "Check endpoint reachability"}
+              </Button>
+            </div>
+
+            {reachabilityError ? (
+              <p className="mt-3 text-xs text-red-700" role="alert">
+                {reachabilityError}
+              </p>
+            ) : null}
+
+            {reachability !== null && reachabilityAssessment !== null ? (
+              <div className="mt-3 space-y-2" role="status" aria-live="polite">
+                <div className="flex flex-wrap items-center gap-2">
+                  <Badge tone={reachabilityTone(reachabilityAssessment.classification)}>
+                    {reachabilityAssessment.classificationLabel}
+                  </Badge>
+                  <span className="text-xs text-slate-600">
+                    Reason code:{" "}
+                    <span className="font-mono">{reachabilityAssessment.reasonCode}</span>
+                  </span>
+                </div>
+                <p className="text-xs text-slate-600">
+                  Checked at {new Date(reachability.result.checkedAt).toLocaleString()}.{" "}
+                  {reachabilityAssessment.fresh
+                    ? `Valid for ${Math.max(1, Math.ceil((REACHABILITY_RESULT_TTL_MS - (clock - Date.parse(reachability.result.checkedAt))) / 60_000))} more minute(s).`
+                    : "Result expired. Run the check again."}
+                </p>
+                {reachabilityStale ? (
+                  <p className="text-xs text-amber-700">
+                    Endpoint details changed after this check. Run the check again.
+                  </p>
+                ) : null}
+                <p className="text-xs text-slate-600">{reachabilityAssessment.guidance}</p>
+                {mustRecheckReachability ? (
+                  <p className="text-xs font-medium text-red-700">
+                    Publishing is blocked until a fresh check passes.
+                  </p>
+                ) : null}
+              </div>
+            ) : null}
+          </div>
+
           {/* Error Message */}
           {error && !validationResult && (
             <div className="rounded-lg border border-red-200 bg-red-50 p-4">
@@ -345,6 +477,8 @@ export function ResourceWizardPublish({
                 !validationResult?.valid ||
                 publishing ||
                 validating ||
+                checkingReachability ||
+                mustRecheckReachability ||
                 isLoading ||
                 success
               }
@@ -357,6 +491,15 @@ export function ResourceWizardPublish({
       </Card>
     </div>
   );
+}
+
+function reachabilityTone(
+  classification: ReturnType<typeof assessReachabilityResult>["classification"]
+): "success" | "warning" | "danger" | "neutral" {
+  if (classification === "reachable") return "success";
+  if (classification === "transient_failure") return "warning";
+  if (classification === "policy_failure" || classification === "tls_failure") return "danger";
+  return "neutral";
 }
 
 const publishFieldLabels: Record<(typeof RESOURCE_PUBLISH_PUBLIC_FIELDS)[number], string> = {

@@ -17,6 +17,15 @@ import {
 } from "@/fixtures/lumenbazaar";
 import { currentRuntimeMode } from "@/services/runtime-mode";
 
+/** Operator and catalog status polling is nonessential background work. */
+export const OPERATOR_POLLING_POLICY = {
+  kind: "background",
+  pauseWhenHidden: true
+} as const;
+
+export function shouldPauseOperatorPolling(hidden: boolean): boolean {
+  return hidden && OPERATOR_POLLING_POLICY.pauseWhenHidden;
+}
 export type OperatorHealthStatus = "operational" | "degraded" | "down" | "unknown";
 
 export type NetworkProbeStatus = "operational" | "degraded" | "unavailable" | "unknown";
@@ -100,6 +109,7 @@ export type OperatorSnapshot = {
 
 type OperatorClient = Pick<
   LumenBazaarApiClient,
+  | "getCapabilities"
   | "getHealth"
   | "getLatestConformanceRun"
   | "getNetworks"
@@ -113,7 +123,9 @@ type NetworkProbeClient = Pick<LumenBazaarApiClient, "getHealth" | "getReadiness
 export async function loadOperatorSnapshot(
   client: OperatorClient = apiClient,
   mode: RuntimeEnvironment = currentRuntimeMode()
-): Promise<OperatorSnapshot> {
+): Promise<
+  OperatorSnapshot & { capabilities?: import("@/services/api/schemas").CapabilityDocument | null }
+> {
   if (isDemoMode(mode)) {
     const checkedAt = new Date().toISOString();
     return {
