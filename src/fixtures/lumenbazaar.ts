@@ -242,6 +242,23 @@ export const demoPaymentAttempts: DemoPaymentAttempt[] = [
     updatedAt: "2026-09-02T16:00:09.000Z"
   },
   {
+    id: "attempt_weather_retry_001",
+    resourceId: "resource_weather_lagos",
+    sellerId: "seller_atlas_weather",
+    paymentHash: "a69b0d7e35e04675c99f029a8f4d0ab3c1f2e7d8a9b0c1d2e3f40516273849ab",
+    network: "stellar:testnet",
+    assetCode: "USDC",
+    assetIssuer: "GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAWHF",
+    amount: "0.0500000",
+    payTo: "GBZXN7PIRZGNMHGAIQW7QEJWW36L5CVVNRYANMDW2G3QOF2VCR4DQSQE",
+    status: "failed",
+    failureCode: "AUTH_EXPIRED",
+    failureReason: "Authorization expired before settlement.",
+    expiresAtLedger: 113270,
+    createdAt: "2026-09-02T16:01:00.000Z",
+    updatedAt: "2026-09-02T16:01:30.000Z"
+  },
+  {
     id: "attempt_rag_001",
     resourceId: "resource_stellar_rag",
     sellerId: "seller_vector_rag",
@@ -313,6 +330,26 @@ export const demoReceipts: Receipt[] = [
     status: "finalized",
     transactionHash: "8b54ad6f02d48fef51d92f2db1a4d4d069e9449ce9a4f27b9a6c6e6d88f9d631",
     updatedAt: "2026-09-02T16:00:09.000Z"
+  }),
+  receiptSchema.parse({
+    amount: "0.0500000",
+    assetCode: "USDC",
+    assetIssuer: "GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAWHF",
+    correlationId: "corr_demo_weather_001",
+    createdAt: "2026-09-02T16:01:00.000Z",
+    evidenceHash: "synthetic-retry-evidence-weather-001",
+    failureCode: "AUTH_EXPIRED",
+    failureReason: "Authorization expired before settlement.",
+    id: "receipt_weather_retry_001",
+    ledger: null,
+    network: "stellar:testnet",
+    paymentAttemptId: "attempt_weather_retry_001",
+    resourceId: "resource_weather_lagos",
+    sellerId: "seller_atlas_weather",
+    settledAt: null,
+    status: "failed",
+    transactionHash: null,
+    updatedAt: "2026-09-02T16:01:30.000Z"
   })
 ];
 

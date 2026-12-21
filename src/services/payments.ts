@@ -251,6 +251,150 @@ export function paymentActivityStatus(activity: PaymentActivity) {
   return activity.settlement?.status ?? activity.attempt.status;
 }
 
+export type RetryComparisonEvidence = {
+  label: string;
+  first: string | null | undefined;
+  second: string | null | undefined;
+};
+
+/**
+ * A retry comparison is allowed only when both receipts prove the same
+ * non-empty payment session and each receipt belongs to the displayed attempt.
+ * Missing or inconsistent evidence fails closed.
+ */
+export function canComparePaymentRetries(first: PaymentActivity, second: PaymentActivity) {
+  const firstReceipt = first.receipt;
+  const secondReceipt = second.receipt;
+  const sessionId = firstReceipt?.correlationId;
+
+  return Boolean(
+    first.attempt.id !== second.attempt.id &&
+      sessionId &&
+      sessionId.trim().length > 0 &&
+      sessionId === secondReceipt?.correlationId &&
+      firstReceipt?.paymentAttemptId === first.attempt.id &&
+      secondReceipt?.paymentAttemptId === second.attempt.id &&
+      first.attempt.network === second.attempt.network &&
+      first.attempt.sellerId === second.attempt.sellerId &&
+      first.attempt.resourceId === second.attempt.resourceId &&
+      firstReceipt?.network === first.attempt.network &&
+      secondReceipt?.network === second.attempt.network
+  );
+}
+
+/**
+ * Returns only review-safe challenge terms and settlement evidence for a pair
+ * of attempts. Payment hashes, evidence hashes, and authorization material are
+ * intentionally excluded.
+ */
+export function retryComparisonEvidence(
+  first: PaymentActivity,
+  second: PaymentActivity
+): RetryComparisonEvidence[] {
+  return [
+    {
+      label: "Challenge amount",
+      first: first.attempt.amount,
+      second: second.attempt.amount
+    },
+    {
+      label: "Challenge asset",
+      first: `${first.attempt.assetCode} (${first.attempt.assetIssuer})`,
+      second: `${second.attempt.assetCode} (${second.attempt.assetIssuer})`
+    },
+    {
+      label: "Challenge destination",
+      first: first.attempt.payTo,
+      second: second.attempt.payTo
+    },
+    {
+      label: "Challenge network",
+      first: first.attempt.network,
+      second: second.attempt.network
+    },
+    {
+      label: "Challenge expiry ledger",
+      first: first.attempt.expiresAtLedger == null ? null : String(first.attempt.expiresAtLedger),
+      second: second.attempt.expiresAtLedger == null ? null : String(second.attempt.expiresAtLedger)
+    },
+    {
+      label: "Settlement amount",
+      first: first.settlement?.amount ?? first.receipt?.amount,
+      second: second.settlement?.amount ?? second.receipt?.amount
+    },
+    {
+      label: "Settlement asset",
+      first: first.settlement
+        ? `${first.settlement.assetCode} (${first.settlement.assetIssuer})`
+        : first.receipt
+          ? `${first.receipt.assetCode} (${first.receipt.assetIssuer})`
+          : null,
+      second: second.settlement
+        ? `${second.settlement.assetCode} (${second.settlement.assetIssuer})`
+        : second.receipt
+          ? `${second.receipt.assetCode} (${second.receipt.assetIssuer})`
+          : null
+    },
+    {
+      label: "Settlement network",
+      first: first.settlement?.network ?? first.receipt?.network,
+      second: second.settlement?.network ?? second.receipt?.network
+    },
+    {
+      label: "Attempt status",
+      first: first.attempt.status,
+      second: second.attempt.status
+    },
+    {
+      label: "Receipt status",
+      first: first.receipt?.status,
+      second: second.receipt?.status
+    },
+    {
+      label: "Settlement status",
+      first: first.settlement?.status,
+      second: second.settlement?.status
+    },
+    {
+      label: "Status",
+      first: paymentActivityStatus(first),
+      second: paymentActivityStatus(second)
+    },
+    {
+      label: "Transaction hash",
+      first: first.settlement?.transactionHash ?? first.receipt?.transactionHash,
+      second: second.settlement?.transactionHash ?? second.receipt?.transactionHash
+    },
+    {
+      label: "Ledger",
+      first:
+        first.settlement?.ledger == null
+          ? first.receipt?.ledger == null
+            ? null
+            : String(first.receipt.ledger)
+          : String(first.settlement.ledger),
+      second:
+        second.settlement?.ledger == null
+          ? second.receipt?.ledger == null
+            ? null
+            : String(second.receipt.ledger)
+          : String(second.settlement.ledger)
+    },
+    { label: "Attempt created at", first: first.attempt.createdAt, second: second.attempt.createdAt },
+    { label: "Attempt updated at", first: first.attempt.updatedAt, second: second.attempt.updatedAt },
+    {
+      label: "Receipt created at",
+      first: first.receipt?.createdAt,
+      second: second.receipt?.createdAt
+    },
+    {
+      label: "Settled at",
+      first: first.settlement?.settledAt ?? first.receipt?.settledAt,
+      second: second.settlement?.settledAt ?? second.receipt?.settledAt
+    }
+  ];
+}
+
 /**
  * Validates that a transaction hash is in valid Stellar format.
  *

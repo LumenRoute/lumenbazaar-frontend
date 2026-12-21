@@ -32,6 +32,7 @@ import type { NetworkId } from "@/config/networks";
 import { isDemoMode, loadRuntimeConfig } from "@/config/runtime";
 import { useCursorPagination } from "@/hooks/useCursorPagination";
 import {
+  canComparePaymentRetries,
   explorerTransactionUrl,
   isSyntheticTransactionId,
   isValidTransactionHash,
@@ -551,14 +552,9 @@ export function TransactionDashboard() {
                   </thead>
                   <tbody className="divide-y divide-slate-200">
                     {paginatedActivity.map((item) => {
-                      const session = item.receipt?.correlationId;
-                      const retry = session
-                        ? paginatedActivity.find(
-                            (candidate) =>
-                              candidate.attempt.id !== item.attempt.id &&
-                              candidate.receipt?.correlationId === session
-                          )
-                        : undefined;
+                      const retry = paginatedActivity.find((candidate) =>
+                        canComparePaymentRetries(item, candidate)
+                      );
                       return (
                         <TransactionRow
                           activity={item}

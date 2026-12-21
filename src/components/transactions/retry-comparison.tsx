@@ -1,7 +1,12 @@
 "use client";
-import { Card, CardBody, CardHeader } from "@/components/ui/card";
+
 import { Button } from "@/components/ui/button";
-import { paymentActivityStatus, type PaymentActivity } from "@/services/payments";
+import { Card, CardBody, CardHeader } from "@/components/ui/card";
+import {
+  canComparePaymentRetries,
+  retryComparisonEvidence,
+  type PaymentActivity
+} from "@/services/payments";
 
 export function RetryComparison({
   first,
@@ -12,22 +17,9 @@ export function RetryComparison({
   second: PaymentActivity;
   onClose: () => void;
 }) {
-  const hash = (a: PaymentActivity) => a.settlement?.transactionHash ?? a.receipt?.transactionHash;
-  const ledger = (a: PaymentActivity) =>
-    a.receipt?.ledger == null ? undefined : String(a.receipt.ledger);
-  const fields: Array<[string, string | null | undefined, string | null | undefined]> = [
-    [
-      "Amount / asset",
-      first.attempt.amount + " " + first.attempt.assetCode,
-      second.attempt.amount + " " + second.attempt.assetCode
-    ],
-    ["Destination", first.attempt.payTo, second.attempt.payTo],
-    ["Transaction hash", hash(first), hash(second)],
-    ["Ledger", ledger(first), ledger(second)],
-    ["Status", paymentActivityStatus(first), paymentActivityStatus(second)],
-    ["Attempt time", first.attempt.createdAt, second.attempt.createdAt]
-  ];
-  const value = (v: string | null | undefined) => v ?? "Evidence not recorded";
+  const canCompare = canComparePaymentRetries(first, second);
+  const evidence = canCompare ? retryComparisonEvidence(first, second) : [];
+
   return (
     <Card>
       <CardHeader className="flex flex-row items-center justify-between">
@@ -37,39 +29,82 @@ export function RetryComparison({
         </Button>
       </CardHeader>
       <CardBody className="space-y-3">
-        <p className="text-sm text-slate-600">
-          Same payment correlation ID: {first.receipt?.correlationId}. Differences show changed
-          evidence only and do not determine validity.
-        </p>
-        <div className="overflow-x-auto">
-          <table className="w-full min-w-[36rem] text-left text-sm">
-            <thead>
-              <tr>
-                <th className="p-2">Evidence</th>
-                <th className="p-2">{first.attempt.id}</th>
-                <th className="p-2">{second.attempt.id}</th>
-              </tr>
-            </thead>
-            <tbody>
-              {fields.map(([label, left, right]) => (
-                <tr className={left !== right ? "border-t bg-amber-50" : "border-t"} key={label}>
-                  <th className="p-2 font-medium">
-                    {label}
-                    {left !== right ? (
-                      <span className="ml-2 text-xs text-amber-800">Changed</span>
-                    ) : null}
-                  </th>
-                  <td className="break-all p-2">{value(left)}</td>
-                  <td className="break-all p-2">{value(right)}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-        <p className="text-xs text-slate-500">
-          Missing values mean the backend did not provide that evidence.
-        </p>
+        {canCompare ? (
+          <>
+            <p className="text-sm text-slate-600">
+              These attempts have verified matching payment-session evidence. Differences describe
+              recorded evidence only and do not determine payment validity.
+            </p>
+            <div
+              aria-label="Retry comparison evidence"
+              className="overflow-x-auto"
+              role="region"
+              tabIndex={0}
+            >
+              <table className="w-full min-w-[42rem] text-left text-sm">
+                <caption className="sr-only">
+                  Evidence comparison between attempts {first.attempt.id} and {second.attempt.id}
+                </caption>
+                <thead>
+                  <tr>
+                    <th className="p-2" scope="col">
+                      Evidence
+                    </th>
+                    <th className="break-all p-2" scope="col">
+                      {first.attempt.id}
+                    </th>
+                    <th className="break-all p-2" scope="col">
+                      {second.attempt.id}
+                    </th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {evidence.map(({ label, first: firstValue, second: secondValue }) => {
+                    const changed = firstValue !== secondValue;
+                    const state = changed ? "Changed" : "Unchanged";
+
+                    return (
+                      <tr
+                        className={changed ? "border-t bg-amber-50" : "border-t bg-slate-50"}
+                        data-evidence-state={changed ? "changed" : "unchanged"}
+                        key={label}
+                      >
+                        <th className="p-2 font-medium" scope="row">
+                          <span>{label}</span>
+                          <span
+                            className={
+                              changed
+                                ? "ml-2 inline-flex rounded px-1.5 py-0.5 text-xs font-medium text-amber-900"
+                                : "ml-2 inline-flex rounded px-1.5 py-0.5 text-xs font-medium text-slate-700"
+                            }
+                          >
+                            {state}
+                          </span>
+                        </th>
+                        <td className="break-all p-2">{displayEvidence(firstValue)}</td>
+                        <td className="break-all p-2">{displayEvidence(secondValue)}</td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+            <p className="text-xs text-slate-500">
+              “Evidence not recorded” means the backend did not provide a value; it is not an
+              indication that a payment is invalid.
+            </p>
+          </>
+        ) : (
+          <p className="text-sm text-amber-900" role="alert">
+            These attempts cannot be compared because matching payment-session evidence could not
+            be verified.
+          </p>
+        )}
       </CardBody>
     </Card>
   );
+}
+
+function displayEvidence(value: string | null | undefined) {
+  return value == null || value === "" ? "Evidence not recorded" : value;
 }
