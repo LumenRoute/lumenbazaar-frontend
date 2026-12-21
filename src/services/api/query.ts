@@ -17,7 +17,24 @@ export function createQueryClient() {
       queries: {
         refetchIntervalInBackground: false,
         refetchOnWindowFocus: false,
-        retry: 1,
+        retry: (failureCount, error) => {
+          if (error && typeof error === "object" && "retryDeadline" in error) {
+            const deadline = Number((error as { retryDeadline?: number }).retryDeadline);
+            if (Number.isFinite(deadline) && Date.now() < deadline) {
+              return false;
+            }
+          }
+          return failureCount < 1;
+        },
+        retryDelay: (failureCount, error) => {
+          if (error && typeof error === "object" && "retryAfterMs" in error) {
+            const ms = Number((error as { retryAfterMs?: number }).retryAfterMs);
+            if (Number.isFinite(ms) && ms > 0) {
+              return ms;
+            }
+          }
+          return 1000 * Math.pow(2, failureCount);
+        },
         staleTime: 30_000
       }
     }

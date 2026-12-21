@@ -10,6 +10,7 @@ const booleanFlagSchema = z
   .transform((value) => value === "true");
 
 const rawPublicEnvSchema = z.object({
+  NEXT_PUBLIC_API_SCHEMA_REVISION: z.string().default("0.1.0"),
   NEXT_PUBLIC_ENABLE_MAINNET: booleanFlagSchema,
   NEXT_PUBLIC_ENABLE_MCP_INSPECTOR: z
     .enum(["true", "false"])
@@ -38,6 +39,7 @@ export type RuntimeConfig = {
   environment: RuntimeEnvironment;
   features: FeatureFlags;
   networks: NetworkConfig[];
+  schemaRevision: string;
   /** Extra https origins allowed by the Content Security Policy connect-src. */
   trustedOrigins: string[];
 };
@@ -72,6 +74,7 @@ export function loadRuntimeConfig(
       enableUptoSessions: parsed.data.NEXT_PUBLIC_ENABLE_UPTO_SESSIONS
     },
     networks: resolveEnabledNetworks(parsed.data.NEXT_PUBLIC_ENABLE_MAINNET),
+    schemaRevision: parsed.data.NEXT_PUBLIC_API_SCHEMA_REVISION,
     trustedOrigins: parseTrustedOrigins(parsed.data.NEXT_PUBLIC_LUMENBAZAAR_TRUSTED_ORIGINS)
   };
 }
@@ -88,6 +91,7 @@ export function resolveEnabledNetworks(enableMainnet: boolean): NetworkConfig[] 
 
 function bundledPublicEnvironment() {
   return {
+    NEXT_PUBLIC_API_SCHEMA_REVISION: process.env.NEXT_PUBLIC_API_SCHEMA_REVISION,
     NEXT_PUBLIC_ENABLE_MAINNET: process.env.NEXT_PUBLIC_ENABLE_MAINNET,
     NEXT_PUBLIC_ENABLE_MCP_INSPECTOR: process.env.NEXT_PUBLIC_ENABLE_MCP_INSPECTOR,
     NEXT_PUBLIC_ENABLE_TELEMETRY: process.env.NEXT_PUBLIC_ENABLE_TELEMETRY,

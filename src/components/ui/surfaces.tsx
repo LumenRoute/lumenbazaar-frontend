@@ -1,5 +1,5 @@
+import { useEffect, useState } from "react";
 import { AlertCircle, Copy, Check, Inbox, LoaderCircle } from "lucide-react";
-import { useState } from "react";
 
 import { useMotion } from "@/hooks/motion-context";
 import { Button } from "./button";
@@ -58,15 +58,17 @@ export function ErrorState({
   title,
   description,
   onRetry,
-  requestId
+  requestId,
+  retryDeadline
 }: {
   code?: string;
   title: string;
   description: string;
   onRetry?: () => void;
   requestId?: string;
+  retryDeadline?: number;
 }) {
-  const [copied, setCopied] = useState(false);
+const [copied, setCopied] = useState(false);
 
   const handleCopyRequestId = async () => {
     if (!requestId) return;
@@ -79,6 +81,26 @@ export function ErrorState({
     }
   };
 
+  const [remainingMs, setRemainingMs] = useState<number>(() => {
+    if (!retryDeadline) return 0;
+    return Math.max(0, retryDeadline - Date.now());
+  });
+
+  useEffect(() => {
+    if (!retryDeadline) return;
+
+    const update = () => {
+      const diff = retryDeadline - Date.now();
+      setRemainingMs(Math.max(0, diff));
+    };
+
+    update();
+    const timer = setInterval(update, 1000);
+    return () => clearInterval(timer);
+  }, [retryDeadline]);
+
+  const isThrottled = remainingMs > 0;
+  const remainingSeconds = Math.ceil(remainingMs / 1000);
   return (
     <div role="alert">
       <Card>
@@ -88,6 +110,11 @@ export function ErrorState({
             <div>
               <h2 className="text-base font-semibold text-slate-950">{title}</h2>
               <p className="mt-1 text-sm leading-6 text-slate-600">{description}</p>
+              {isThrottled ? (
+                <p className="mt-2 text-xs font-medium text-amber-800">
+                  Maintenance window active. Retries available in {remainingSeconds}s.
+                </p>
+              ) : null}
               {code || requestId ? (
                 <div className="mt-3 flex flex-wrap items-center gap-2 text-xs">
                   {code ? (
@@ -118,12 +145,75 @@ export function ErrorState({
             </div>
           </div>
           {onRetry ? (
-            <Button type="button" variant="secondary" onClick={onRetry}>
-              Retry
+            <Button
+              type="button"
+              variant="secondary"
+              disabled={isThrottled}
+              onClick={onRetry}
+            >
+              {isThrottled ? `Retry in ${remainingSeconds}s` : "Retry"}
             </Button>
           ) : null}
         </CardBody>
       </Card>
+    </div>
+  );
+}
+
+export function SchemaCompatibilityBanner({
+  status,
+  expectedRevision,
+  backendRevision,
+  onRefresh
+}: {
+  status: "compatible" | "incompatible" | "unknown";
+  expectedRevision?: string;
+  backendRevision?: string;
+  onRefresh: () => void;
+}) {
+  if (status === "compatible") {
+    return null;
+  }
+
+  const isUnknown = status === "unknown";
+
+  return (
+    <div
+      role="region"
+      aria-label="API Schema Compatibility"
+      className={`border-b px-4 py-3 text-sm ${isUnknown ? "border-amber-200 bg-amber-50 text-amber-900" : "border-red-200 bg-red-50 text-red-900"}`}
+    >
+      <div className="mx-auto flex max-w-7xl flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+        <div className="flex items-start gap-3">
+          <AlertCircle
+            aria-hidden="true"
+            className={`mt-0.5 h-5 w-5 shrink-0 ${isUnknown ? "text-amber-700" : "text-red-700"}`}
+          />
+          <div>
+            <p className="font-semibold">
+              {isUnknown ? "Backend API schema revision could not be verified" : "Incompatible backend API schema revision detected"}
+            </p>
+            <p className="mt-0.5 text-xs opacity-90">
+              {isUnknown
+                ? `Frontend expects revision ${expectedRevision ?? "0.1.0"}, but the backend revision is unavailable. Safe reads are permitted, but payment and seller actions may be unreliable.`
+                : `Frontend expects revision ${expectedRevision ?? "0.1.0"}, but backend reports ${backendRevision ?? "different"}. Payment and seller actions are disabled to prevent transaction errors; safe reads remain available.`}
+            </p>
+          </div>
+        </div>
+        <div className="flex items-center gap-2">
+          <span className="rounded border border-current px-2 py-1 text-xs font-medium">
+            Status: {status}
+          </span>
+          <Button
+            type="button"
+            variant="secondary"
+            className="text-xs"
+            onClick={onRefresh}
+          >
+            Safe Refresh / Recheck
+          </Button>
+        </div>
+      </div>
     </div>
   );
 }

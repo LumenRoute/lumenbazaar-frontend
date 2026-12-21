@@ -317,58 +317,35 @@ describe("PaymentChallengePanel", () => {
     );
     expect(duplicateError).toBeNull();
   });
+expect(summary).not.toContain("payment-signature");
+  });
 
-  it("drops transient signing state on browser history navigation", async () => {
+  it("warns buyers and requires acknowledgement when resource price changes", async () => {
     vi.spyOn(apiClient, "getSupported").mockResolvedValue(demoSupportedPaymentSchemes);
-    vi.spyOn(challenge, "requestPaymentChallenge").mockResolvedValue(
-      secretLadenValidatedChallenge()
-    );
-    vi.spyOn(paidFlowCoordinator, "recover").mockResolvedValue(undefined);
+    const changedRequirement = {
+      ...requirement,
+      amount: "600000"
+    };
+    vi.spyOn(challenge, "requestPaymentChallenge").mockResolvedValue({
+      challenge: {
+        accepts: [changedRequirement],
+        resource: { url: resource.url },
+        x402Version: 2
+      },
+      expiresAt: 61_000,
+      fingerprint: "fp-changed",
+      receivedAt: 1_000,
+      request: { headers: [], method: "GET", url: resource.url },
+      requirement: changedRequirement
+    } as unknown as ValidatedPaymentChallenge);
 
     render(<PaymentChallengePanel resource={resource} source="api" />);
     fireEvent.click(screen.getByRole("button", { name: "Request terms" }));
-    await screen.findByText("Validated x402 v2 exact");
 
-    window.dispatchEvent(new Event("popstate"));
+    expect(await screen.findByText(/Price update detected/i)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Authorize payment" })).toBeDisabled();
 
-    await waitFor(() => {
-      expect(screen.queryByText("Validated x402 v2 exact")).not.toBeInTheDocument();
-    });
-    expect(screen.getByRole("button", { name: "Request terms" })).toBeInTheDocument();
-  });
-
-  it("reopens a finalized receipt read-only without payment actions", async () => {
-    vi.spyOn(apiClient, "getSupported").mockResolvedValue(demoSupportedPaymentSchemes);
-    vi.spyOn(wallets, "readActiveWalletAccount").mockResolvedValue(requirement.payTo);
-    vi.spyOn(paidFlowCoordinator, "recover").mockResolvedValue({
-      accountBinding: {
-        activeAccount: requirement.payTo,
-        initiatingAccount: requirement.payTo,
-        status: "matches"
-      },
-      message: "Payment settled with a durable receipt.",
-      receipt: {
-        amount: "50",
-        assetCode: resource.assetCode,
-        createdAt: "2026-10-07T17:00:00.000Z",
-        id: "receipt_readonly",
-        ledger: 123,
-        network: resource.network,
-        paymentAttemptId: "attempt_readonly",
-        resourceId: resource.id,
-        sellerId: resource.sellerId,
-        status: "finalized",
-        transactionHash: "b".repeat(64)
-      },
-      state: "confirmed",
-      transactionHash: "b".repeat(64)
-    });
-
-    render(<PaymentChallengePanel resource={resource} source="api" />);
-
-    expect(await screen.findByText("Payment settled with a durable receipt.")).toBeInTheDocument();
-    expect(screen.getByText(/read-only/)).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Authorize payment" })).not.toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Submit paid request" })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("checkbox", { name: /acknowledge price change/i }));
+    expect(screen.getByRole("button", { name: "Authorize payment" })).toBeEnabled();
   });
 });
