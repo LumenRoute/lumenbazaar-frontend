@@ -54,6 +54,8 @@ import {
   ScreenReaderSummary
 } from "@/components/ui/surfaces";
 import { FormattedAmountDisplay } from "@/components/ui/formatted-amount";
+import { VirtualizedTbody } from "@/components/ui/virtual-rows";
+import { TRANSACTION_ROW_DOM_BUDGET } from "@/services/dashboard";
 import type { NetworkId } from "@/config/networks";
 import { isDemoMode, loadRuntimeConfig } from "@/config/runtime";
 import { useCursorPagination } from "@/hooks/useCursorPagination";
@@ -171,6 +173,8 @@ function TransactionWorkspace({
   const [exportTimezone, setExportTimezone] = useState<string>("UTC");
   const [preferencesReady, setPreferencesReady] = useState(false);
   const [copiedDigest, setCopiedDigest] = useState<"json" | "csv" | null>(null);
+  // Scroll parent for row virtualization; also the keyboard scroll region.
+  const resultsScrollRef = useRef<HTMLDivElement>(null);
 
   const handleColumnsChange = (newVisibleColumns: string[]) => {
     setVisibleColumns(newVisibleColumns);
@@ -853,20 +857,22 @@ function TransactionWorkspace({
                 )}
                 <div
                   aria-label="Scrollable payment activity table"
-                  className="overflow-x-auto"
+                  className="max-h-[70vh] overflow-auto"
                   data-transaction-results
+                  ref={resultsScrollRef}
                   role="region"
                   tabIndex={0}
                 >
                   <table
                     aria-describedby="transaction-table-summary"
+                    aria-rowcount={paginatedActivity.length + 1}
                     className="w-full min-w-[980px] text-left text-sm"
                   >
                     <caption className="sr-only">
                       Payment activity transactions: {summaryText}
                     </caption>
                     <thead className="text-xs uppercase text-slate-500">
-                      <tr>
+                      <tr aria-rowindex={1}>
                         {visibleColumns.includes("attempt") && (
                           <th
                             className="px-3 py-2 font-medium"
@@ -941,8 +947,12 @@ function TransactionWorkspace({
                         )}
                       </tr>
                     </thead>
-                    <tbody className="divide-y divide-slate-200">
-                      {paginatedActivity.map((item) => {
+                    <VirtualizedTbody
+                      budget={TRANSACTION_ROW_DOM_BUDGET}
+                      className="divide-y divide-slate-200"
+                      columnCount={visibleColumns.length}
+                      items={paginatedActivity}
+                      renderRow={(item, index) => {
                         const session = item.receipt?.correlationId;
                         const retry = session
                           ? paginatedActivity.find(
@@ -961,11 +971,14 @@ function TransactionWorkspace({
                               rememberView(transactionId, { leavingPage: true })
                             }
                             onOpenTransaction={handleOpenTransaction}
+                            rowIndex={index}
                             visibleColumns={visibleColumns}
                           />
                         );
-                      })}
-                    </tbody>
+                      }}
+                      rowHeight={112}
+                      scrollParentRef={resultsScrollRef}
+                    />
                   </table>
                 </div>
               </CardBody>
@@ -1012,6 +1025,7 @@ function TransactionRow({
   onCompare,
   onLeave,
   onOpenTransaction,
+  rowIndex,
   visibleColumns
 }: {
   activity: PaymentActivity;
@@ -1019,6 +1033,7 @@ function TransactionRow({
   onCompare: (other: PaymentActivity) => void;
   onLeave: (transactionId: string) => void;
   onOpenTransaction: (transactionId: string) => void;
+  rowIndex?: number;
   visibleColumns: string[];
 }) {
   const status = paymentActivityStatus(activity);
@@ -1036,7 +1051,7 @@ function TransactionRow({
   );
 
   return (
-    <tr className="align-top">
+    <tr aria-rowindex={rowIndex === undefined ? undefined : rowIndex + 2} className="align-top">
       {visibleColumns.includes("attempt") && (
         <td className="px-3 py-3">
           <p className="font-medium text-slate-950">{activity.attempt.id}</p>
