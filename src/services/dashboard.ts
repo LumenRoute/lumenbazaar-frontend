@@ -5,6 +5,16 @@ import { isDemoMode, type RuntimeEnvironment } from "@/config/runtime";
 import { demoDashboardMetrics, demoSettlementTrends } from "@/fixtures/lumenbazaar";
 import { currentRuntimeMode } from "@/services/runtime-mode";
 
+/**
+ * Maximum number of transaction / seller-payment rows kept in the DOM at once.
+ *
+ * Operator and seller histories can grow large; rendering every row degrades
+ * layout, scrolling, and assistive-technology interaction. Tables render at
+ * most this many rows and window the rest (see `VirtualizedTbody`). Pages at or
+ * below this size are rendered in full, so the common case is unchanged.
+ */
+export const TRANSACTION_ROW_DOM_BUDGET = 24;
+
 export type DashboardMetrics = {
   activeSellerCount: number | null;
   apiUptimeSeconds: number | null;

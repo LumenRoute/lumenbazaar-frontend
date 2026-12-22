@@ -9,6 +9,8 @@ import { Button } from "@/components/ui/button";
 import { Card, CardBody, CardHeader } from "@/components/ui/card";
 import { EmptyState, ErrorState } from "@/components/ui/surfaces";
 import { ExportMenu } from "@/components/ui/export-menu";
+import { VirtualizedTbody } from "@/components/ui/virtual-rows";
+import { TRANSACTION_ROW_DOM_BUDGET } from "@/services/dashboard";
 import { isDemoMode, loadRuntimeConfig } from "@/config/runtime";
 import { useCursorPagination } from "@/hooks/useCursorPagination";
 import {
@@ -51,6 +53,9 @@ export function SellerPayments({ sellerId = "seller_atlas_weather" }: { sellerId
       </>
     );
   }
+
+  // Scroll parent for row virtualization of the activity table.
+  const activityScrollRef = useRef<HTMLDivElement>(null);
 
   // Track previous sellerId to reset pagination if prop changes
   const previousSellerIdRef = useRef(sellerId);
@@ -248,7 +253,7 @@ export function SellerPayments({ sellerId = "seller_atlas_weather" }: { sellerId
               />
             </div>
           </CardHeader>
-          <CardBody className="relative overflow-x-auto">
+          <CardBody className="relative">
             {isLoading && (
               <div className="absolute inset-0 flex items-center justify-center rounded-md bg-white/50 backdrop-blur-sm z-10">
                 <div className="flex items-center gap-2 text-slate-600">
@@ -257,23 +262,34 @@ export function SellerPayments({ sellerId = "seller_atlas_weather" }: { sellerId
                 </div>
               </div>
             )}
-            <table className="w-full min-w-[840px] text-left text-sm">
-              <thead className="text-xs uppercase text-slate-500">
-                <tr>
-                  <th className="px-3 py-2 font-medium">Attempt</th>
-                  <th className="px-3 py-2 font-medium">Resource</th>
-                  <th className="px-3 py-2 font-medium">Status</th>
-                  <th className="px-3 py-2 font-medium">Amount</th>
-                  <th className="px-3 py-2 font-medium">Failure</th>
-                  <th className="px-3 py-2 font-medium">Evidence</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-200">
-                {paginatedActivity.map((item) => (
-                  <PaymentRow activity={item} key={item.attempt.id} />
-                ))}
-              </tbody>
-            </table>
+            <div className="max-h-[70vh] overflow-auto" ref={activityScrollRef}>
+              <table
+                aria-rowcount={paginatedActivity.length + 1}
+                className="w-full min-w-[840px] text-left text-sm"
+              >
+                <thead className="text-xs uppercase text-slate-500">
+                  <tr aria-rowindex={1}>
+                    <th className="px-3 py-2 font-medium">Attempt</th>
+                    <th className="px-3 py-2 font-medium">Resource</th>
+                    <th className="px-3 py-2 font-medium">Status</th>
+                    <th className="px-3 py-2 font-medium">Amount</th>
+                    <th className="px-3 py-2 font-medium">Failure</th>
+                    <th className="px-3 py-2 font-medium">Evidence</th>
+                  </tr>
+                </thead>
+                <VirtualizedTbody
+                  budget={TRANSACTION_ROW_DOM_BUDGET}
+                  className="divide-y divide-slate-200"
+                  columnCount={6}
+                  items={paginatedActivity}
+                  renderRow={(item, index) => (
+                    <PaymentRow activity={item} key={item.attempt.id} rowIndex={index} />
+                  )}
+                  rowHeight={104}
+                  scrollParentRef={activityScrollRef}
+                />
+              </table>
+            </div>
           </CardBody>
 
           {/* Pagination controls */}
@@ -310,12 +326,12 @@ export function SellerPayments({ sellerId = "seller_atlas_weather" }: { sellerId
   );
 }
 
-function PaymentRow({ activity }: { activity: PaymentActivity }) {
+function PaymentRow({ activity, rowIndex }: { activity: PaymentActivity; rowIndex?: number }) {
   const status = paymentActivityStatus(activity);
   const transactionHash = activity.settlement?.transactionHash ?? activity.receipt?.transactionHash;
 
   return (
-    <tr className="align-top">
+    <tr aria-rowindex={rowIndex === undefined ? undefined : rowIndex + 2} className="align-top">
       <td className="px-3 py-3">
         <p className="font-medium text-slate-950">{activity.attempt.id}</p>
         <p className="mt-1 break-all text-xs text-slate-500">
