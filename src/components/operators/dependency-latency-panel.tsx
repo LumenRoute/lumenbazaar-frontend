@@ -2,16 +2,9 @@
 
 import { Activity } from "lucide-react";
 
-import { Badge } from "@/components/ui/badge";
+import { StatusBadge } from "@/components/ui/badge";
 import { Card, CardBody, CardHeader } from "@/components/ui/card";
 import type { DependencyLatencyRow, DependencyLatencyState } from "@/services/operators";
-
-const stateTone: Record<DependencyLatencyState, "success" | "warning" | "danger" | "neutral"> = {
-  critical: "danger",
-  healthy: "success",
-  unavailable: "neutral",
-  warning: "warning"
-};
 
 const stateLabel: Record<DependencyLatencyState, string> = {
   critical: "Critical",
@@ -63,9 +56,11 @@ export function DependencyLatencyPanel({ rows }: { rows: DependencyLatencyRow[] 
               >
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <span className="text-sm font-semibold text-slate-950">{row.name}</span>
-                  <Badge tone={stateTone[row.state] ?? "neutral"}>
-                    {stateLabel[row.state] ?? "Unknown"}
-                  </Badge>
+                  <StatusBadge
+                    label={stateLabel[row.state] ?? "Unknown"}
+                    status={row.state}
+                    subject={`${row.name} latency`}
+                  />
                 </div>
                 <p className="mt-2 break-words text-xl font-semibold text-slate-950">
                   {formatLatency(row)}

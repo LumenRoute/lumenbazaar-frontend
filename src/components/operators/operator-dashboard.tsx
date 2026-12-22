@@ -15,7 +15,7 @@ import { useMemo, useSyncExternalStore } from "react";
 
 import { PageHeader } from "@/components/layout/page-header";
 import { useOperatorSnapshot } from "@/components/operators/use-operator-snapshot";
-import { Badge } from "@/components/ui/badge";
+import { Badge, StatusBadge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardBody, CardHeader } from "@/components/ui/card";
 import { DataFreshnessBadge } from "@/components/ui/data-freshness-badge";
@@ -27,7 +27,6 @@ import {
   buildFacilitatorSearch,
   facilitatorsFromOperatorSnapshot,
   parseFacilitatorSelection,
-  statusTone,
   type CapabilityMatrixCell,
   type OperatorSnapshot
 } from "@/services/operators";
@@ -208,7 +207,7 @@ export function OperatorDashboard() {
                       <p className="font-medium text-slate-950">{row.name}</p>
                       <p className="mt-1 text-xs text-slate-600">{row.detail}</p>
                     </div>
-                    <Badge tone={statusTone(row.status)}>{row.status}</Badge>
+                    <StatusBadge status={row.status} subject={`${row.name} status`} />
                   </div>
                 ))}
               <Link
@@ -327,9 +326,7 @@ function StatusMetric({
       </CardHeader>
       <CardBody>
         <p className="break-words text-2xl font-semibold capitalize text-slate-950">{value}</p>
-        <Badge className="mt-3" tone={statusTone(status)}>
-          {status}
-        </Badge>
+        <StatusBadge className="mt-3" status={status} subject={`${label} status`} />
       </CardBody>
     </Card>
   );
@@ -421,8 +418,12 @@ function FacilitatorCapabilityMatrix({ snapshot }: { snapshot: OperatorSnapshot 
                   type="checkbox"
                 />
                 <span>{facilitator.name}</span>
-                {facilitator.stale ? <Badge tone="warning">stale</Badge> : null}
-                {!facilitator.available ? <Badge tone="neutral">unavailable</Badge> : null}
+                {facilitator.stale ? (
+                  <StatusBadge status="stale" subject="Capability data" />
+                ) : null}
+                {!facilitator.available ? (
+                  <StatusBadge status="unavailable" subject="Capability data" />
+                ) : null}
               </label>
             ))}
           </div>
@@ -472,28 +473,20 @@ function FacilitatorCapabilityMatrix({ snapshot }: { snapshot: OperatorSnapshot 
 
 function MatrixCell({ cell }: { cell: CapabilityMatrixCell | undefined }) {
   if (cell === undefined) {
-    return <Badge tone="neutral">Unavailable</Badge>;
+    return <StatusBadge label="Unavailable" status="unavailable" />;
   }
 
   return (
     <div className="space-y-1">
       <div className="flex flex-wrap gap-1">
-        <Badge
-          tone={
-            cell.status === "supported"
-              ? "success"
-              : cell.status === "unsupported"
-                ? "danger"
-                : "neutral"
-          }
-        >
-          {cell.status === "supported"
-            ? "Supported"
-            : cell.status === "unsupported"
-              ? "Unsupported"
-              : "Unavailable"}
-        </Badge>
-        {cell.stale ? <Badge tone="warning">stale</Badge> : null}
+        {cell.status === "supported" ? (
+          <StatusBadge label="Supported" status="supported" />
+        ) : cell.status === "unsupported" ? (
+          <StatusBadge label="Unsupported" status="unsupported" />
+        ) : (
+          <StatusBadge label="Unavailable" status="unavailable" />
+        )}
+        {cell.stale ? <StatusBadge status="stale" subject="Capability data" /> : null}
       </div>
       {cell.value !== null && cell.status === "supported" && cell.value !== "Supported" ? (
         <p className="break-all text-xs text-slate-700">{cell.value}</p>
