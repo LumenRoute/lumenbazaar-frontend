@@ -17,8 +17,10 @@ import {
 } from "./schema-utils";
 
 import { Badge } from "@/components/ui/badge";
+import { BidiText } from "@/components/ui/bidi-text";
 import { Button } from "@/components/ui/button";
 import { Card, CardBody, CardHeader } from "@/components/ui/card";
+import { isolateInText } from "@/lib/bidi";
 import type { JsonObject } from "@/services/api/schemas";
 
 type ResourceSchemaViewerProps = {
@@ -99,7 +101,7 @@ export function ResourceSchemaViewer({ inputSchema, outputSchema }: ResourceSche
         {status.messages.length > 0 ? (
           <ul className="rounded-md border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">
             {status.messages.map((message) => (
-              <li key={message}>{message}</li>
+              <li key={message}><bdi>{message}</bdi></li>
             ))}
           </ul>
         ) : null}
@@ -300,7 +302,7 @@ function SchemaRow({
       {expandable && row.branch === undefined ? (
         <button
           aria-expanded={expanded}
-          aria-label={`${expanded ? "Collapse" : "Expand"} ${row.key}`}
+          aria-label={`${expanded ? "Collapse" : "Expand"} ${isolateInText(row.key)}`}
           className="p-0.5"
           onClick={onToggle}
           type="button"
@@ -310,18 +312,18 @@ function SchemaRow({
       ) : (
         <span className="w-4" />
       )}
-      <span className={row.branch ? "text-amber-300" : "text-teal-400"}>{row.key}</span>
+      <span className={row.branch ? "text-amber-300" : "text-teal-400"}><BidiText inspect>{row.key}</BidiText></span>
       {row.required ? (
         <span aria-label="Required" className="text-rose-300" title="Required">
           *
         </span>
       ) : null}
-      <span className="text-slate-500">: {row.type}</span>
+      <span className="text-slate-500">: <BidiText inspect>{row.type}</BidiText></span>
       {row.branch ? <span className="text-amber-300">({row.branch})</span> : null}
-      {row.discriminator ? <span className="text-sky-300">[{row.discriminator}]</span> : null}
+      {row.discriminator ? <span className="text-sky-300"><BidiText inspect>{`[${row.discriminator}]`}</BidiText></span> : null}
       {row.bounded ? <span className="text-amber-300">[bounded]</span> : null}
       <button
-        aria-label={`Copy link to ${row.key}`}
+        aria-label={`Copy link to ${isolateInText(row.key)}`}
         className="ml-auto rounded p-1 text-slate-400 hover:bg-slate-800 hover:text-white"
         onClick={onCopyLink}
         title="Copy link"

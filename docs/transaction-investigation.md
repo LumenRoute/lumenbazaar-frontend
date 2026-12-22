@@ -36,9 +36,27 @@ Selecting **View details** adds `?transaction=<attempt-id>` to the URL. The pane
 
 - keeps the transaction list mounted and preserves its scroll position
 - copies filter and cursor params into shareable links without adding private data
-- closes on Escape or the close button, then restores focus to the originating row trigger
+- opens as its own history entry, so browser back closes it and returns to the list
+- closes on Escape, the close button, or browser back, then restores focus to the originating row
+  trigger
 - distinguishes **Transaction not found** from **Transaction not authorized** (records whose seller
   is outside the reviewed workspace) instead of rendering an empty record
+
+## Returning to the list
+
+Leaving through a row's resource link, or opening its details, remembers the view so that coming
+back restores it:
+
+- Browser back restores the filters and cursor from the history entry, then scroll and focus on the
+  row that was opened.
+- An in-app link to `/transactions` without filters restores the last view in the same way. A link
+  that carries its own filters, a typed URL, and a reload are never overridden.
+- If the row is no longer in the results, focus moves to the results region instead.
+
+The view is kept in `sessionStorage` (`lumenbazaar.frontend.transaction-view.v1`) for 30 minutes.
+It holds only the allowlisted filter and cursor params, the attempt identifier, the scroll position,
+and the environment and network it belongs to. It never holds payment payloads. State that is
+malformed, expired, or from another environment or network is removed instead of applied.
 
 ## Coverage
 
@@ -46,3 +64,5 @@ Selecting **View details** adds `?transaction=<attempt-id>` to the URL. The pane
   validation failures, URL round-tripping with cursors, and saved-view storage.
 - `src/services/transaction-detail.test.ts` covers found, missing, unauthorized, and URL helper
   behavior.
+- `src/components/transactions/transaction-view-restoration.test.tsx` and
+  `tests/e2e/transaction-view-restoration.spec.ts` cover returning to the list.

@@ -4,13 +4,13 @@ import { useQuery } from "@tanstack/react-query";
 import { Beaker, RefreshCcw } from "lucide-react";
 
 import { PageHeader } from "@/components/layout/page-header";
-import { Badge } from "@/components/ui/badge";
+import { Badge, StatusBadge, type BadgeTone, type OperationalStatus } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardBody, CardHeader } from "@/components/ui/card";
 import { DataFreshnessBadge } from "@/components/ui/data-freshness-badge";
 import { EmptyState, ErrorState, LoadingState } from "@/components/ui/surfaces";
 import { queryKeys } from "@/services/api/query";
-import { conformanceEndpointStatus, loadOperatorSnapshot, statusTone } from "@/services/operators";
+import { conformanceEndpointStatus, loadOperatorSnapshot } from "@/services/operators";
 import { emptyStateForCollection, normalizeUiError } from "@/services/ui-state";
 
 const endpointChecks = [
@@ -106,7 +106,7 @@ export function ConformancePanel() {
         ) : (
           <>
             <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
-              <SummaryCard label="Run status" tone={statusTone(run.status)} value={run.status} />
+              <SummaryCard label="Run status" status={run.status} value={run.status} />
               <SummaryCard
                 label="Exact checks"
                 tone="success"
@@ -133,12 +133,11 @@ export function ConformancePanel() {
                   return (
                     <div className="rounded-md border border-slate-200 p-4" key={check.endpoint}>
                       <p className="font-medium text-slate-950">{check.label}</p>
-                      <Badge
+                      <StatusBadge
                         className="mt-3"
-                        tone={statusTone(status === "missing" ? "down" : status)}
-                      >
-                        {status}
-                      </Badge>
+                        status={status}
+                        subject={`${check.label} status`}
+                      />
                     </div>
                   );
                 })}
@@ -192,7 +191,7 @@ export function ConformancePanel() {
                           </Badge>
                         </td>
                         <td className="px-3 py-3">
-                          <Badge tone={statusTone(result.status)}>{result.status}</Badge>
+                          <StatusBadge status={result.status} />
                         </td>
                         <td className="px-3 py-3 text-slate-700">{result.durationMs}ms</td>
                         <td className="px-3 py-3 text-slate-600">
@@ -213,11 +212,13 @@ export function ConformancePanel() {
 
 function SummaryCard({
   label,
+  status,
   tone,
   value
 }: {
   label: string;
-  tone: "danger" | "info" | "neutral" | "success" | "warning";
+  status?: OperationalStatus;
+  tone?: BadgeTone;
   value: string;
 }) {
   return (
@@ -227,9 +228,13 @@ function SummaryCard({
       </CardHeader>
       <CardBody>
         <p className="break-words text-2xl font-semibold text-slate-950">{value}</p>
-        <Badge className="mt-3" tone={tone}>
-          {label}
-        </Badge>
+        {status ? (
+          <StatusBadge className="mt-3" status={status} subject={label} />
+        ) : (
+          <Badge className="mt-3" tone={tone}>
+            {label}
+          </Badge>
+        )}
       </CardBody>
     </Card>
   );
@@ -253,7 +258,7 @@ function CoverageBlock({
         {results.map((result) => (
           <div className="flex flex-wrap items-center justify-between gap-3" key={result.id}>
             <span className="text-sm text-slate-700">{result.name}</span>
-            <Badge tone={statusTone(result.status)}>{result.status}</Badge>
+            <StatusBadge status={result.status} />
           </div>
         ))}
       </div>

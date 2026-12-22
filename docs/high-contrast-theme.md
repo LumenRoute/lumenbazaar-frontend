@@ -32,3 +32,16 @@ Shared surfaces (cards, page shell, badges, notices) and data-visualisation
 elements consume the same tokens, so critical routes keep strong separation in
 both desktop and mobile layouts. Focus outlines use a 3 px `--focus-ring` outline
 with a 2 px offset.
+
+## Status semantics
+
+Operational statuses use `StatusBadge` from `src/components/ui/badge.tsx`. It pairs each status with
+an icon, visible text, and a tone, so no state depends on color alone. Add a new status to
+`statusSemantics` instead of choosing a tone in a component. A status that is not listed renders as
+neutral with the unknown icon, never as a success.
+
+Settlement charts give the failed series a striped pattern and a legend.
+
+With `forced-colors: active` the browser replaces author colors. Badges then keep their tone through
+border style, and chart bars are painted with system colors: solid for settled, striped for failed.
+`tests/e2e/status-semantics.spec.ts` checks badge text, icons, contrast, and forced colors.

@@ -486,7 +486,7 @@ async function runPreflightCheck(publicKey: string) {
         {announcement}
       </div>
 
-      <div className="grid gap-5 xl:grid-cols-[minmax(0,1fr)_420px]">
+      <div className="grid grid-cols-1 gap-5 xl:grid-cols-[minmax(0,1fr)_420px]">
         <div className="space-y-5">
           <Card>
             <CardHeader>

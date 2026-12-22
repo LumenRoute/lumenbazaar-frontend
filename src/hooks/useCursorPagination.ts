@@ -165,6 +165,14 @@ export function useCursorPagination<T>({
   // Track pagination metadata
   const [nextCursor, setNextCursor] = useState<string | undefined>();
   const [previousCursor, setPreviousCursor] = useState<string | undefined>();
+  // A reset reloads the first page even when the URL already points at it
+  const [resetCount, setResetCount] = useState(0);
+
+  // Callers pass `getKey` inline, so a new function identity must not trigger a refetch
+  const getKeyRef = useRef(getKey);
+  useEffect(() => {
+    getKeyRef.current = getKey;
+  }, [getKey]);
 
   // Abort controller for race condition handling
   const abortControllerRef = useRef<AbortController | null>(null);
@@ -245,11 +253,9 @@ export function useCursorPagination<T>({
 
           clearTimeout(timeoutId);
 
-          // Deduplicate and merge results
-          const dedupedItems = deduplicate(response.items, getKey, rows);
-          const allRows = [...rows, ...dedupedItems];
-
-          setRows(allRows);
+          // A response is one whole page. Replacing the rows keeps the page exact when the
+          // cursor changes through browser navigation, and avoids refetching after each load.
+          setRows(deduplicate(response.items, getKeyRef.current));
           setNextCursor(response.nextCursor);
           setPreviousCursor(response.previousCursor);
           setIsLoading(false);
@@ -285,7 +291,7 @@ export function useCursorPagination<T>({
         abortControllerRef.current = null;
       }
     },
-    [queryFn, getKey, rows]
+    [queryFn]
   );
 
   /**
@@ -293,7 +299,7 @@ export function useCursorPagination<T>({
    */
   useEffect(() => {
     fetchPage(currentCursor, currentDirection);
-  }, [currentCursor, currentDirection, fetchPage]);
+  }, [currentCursor, currentDirection, fetchPage, resetCount]);
 
   /**
    * Navigate to next page
@@ -330,6 +336,7 @@ export function useCursorPagination<T>({
     setNextCursor(undefined);
     setPreviousCursor(undefined);
     setError(undefined);
+    setResetCount((count) => count + 1);
   }, [updateUrl]);
 
   return {

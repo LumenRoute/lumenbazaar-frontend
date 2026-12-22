@@ -5,14 +5,14 @@ import { RefreshCcw, ShieldCheck } from "lucide-react";
 import { useState } from "react";
 
 import { PageHeader } from "@/components/layout/page-header";
-import { Badge } from "@/components/ui/badge";
+import { Badge, StatusBadge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardBody, CardHeader } from "@/components/ui/card";
 import { ColumnChooser, type ColumnOption } from "@/components/ui/column-chooser";
 import { DataFreshnessBadge } from "@/components/ui/data-freshness-badge";
 import { ErrorState, LoadingState } from "@/components/ui/surfaces";
 import { queryKeys } from "@/services/api/query";
-import { loadOperatorSnapshot, statusTone, type OperatorHealthRow } from "@/services/operators";
+import { loadOperatorSnapshot, type OperatorHealthRow } from "@/services/operators";
 import { normalizeUiError } from "@/services/ui-state";
 import { getVisibleColumns } from "@/services/column-preferences";
 
@@ -160,7 +160,7 @@ export function OperatorHealthTable({ rows }: { rows: OperatorHealthRow[] }) {
                 )}
                 {visibleColumns.includes("status") && (
                   <td className="px-3 py-3">
-                    <Badge tone={statusTone(row.status)}>{row.status}</Badge>
+                    <StatusBadge status={row.status} />
                   </td>
                 )}
                 {visibleColumns.includes("checkedAt") && (

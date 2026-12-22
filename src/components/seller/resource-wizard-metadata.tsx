@@ -4,6 +4,7 @@ import { Copy, Code2, AlertCircle } from "lucide-react";
 import { useState } from "react";
 
 import { Badge } from "@/components/ui/badge";
+import { DirectionalControlNotice } from "@/components/ui/bidi-text";
 import { Button } from "@/components/ui/button";
 import { Card, CardBody, CardHeader } from "@/components/ui/card";
 import {
@@ -168,6 +169,7 @@ export function ResourceWizardMetadata({
                     : "border-slate-300 focus:ring-teal-100"
                 } focus:border-teal-700 focus:ring-2 p-3`}
               />
+              <DirectionalControlNotice label="Input schema" value={JSON.stringify(inputSchema)} />
               {errors.inputSchema ? (
                 <div className="flex items-start gap-2 rounded-md border border-red-200 bg-red-50 p-2">
                   <AlertCircle className="h-4 w-4 flex-shrink-0 text-red-600" aria-hidden="true" />
@@ -190,6 +192,10 @@ export function ResourceWizardMetadata({
                     : "border-slate-300 focus:ring-teal-100"
                 } focus:border-teal-700 focus:ring-2 p-3`}
               />
+              <DirectionalControlNotice
+                label="Output schema"
+                value={JSON.stringify(outputSchema)}
+              />
               {errors.outputSchema ? (
                 <div className="flex items-start gap-2 rounded-md border border-red-200 bg-red-50 p-2">
                   <AlertCircle className="h-4 w-4 flex-shrink-0 text-red-600" aria-hidden="true" />
@@ -208,8 +214,11 @@ export function ResourceWizardMetadata({
                   <ul className="mt-1 space-y-1">
                     {lintErrors.map((finding, idx) => (
                       <li className="text-xs text-red-800" key={idx}>
-                        <span className="font-mono">{formatSchemaLintLocation(finding)}</span>{" "}
-                        <span className="font-medium">[{finding.rule}]</span> {finding.message}
+                        <span className="font-mono">
+                          <bdi>{formatSchemaLintLocation(finding)}</bdi>
+                        </span>{" "}
+                        <span className="font-medium">[{finding.rule}]</span>{" "}
+                        <bdi>{finding.message}</bdi>
                       </li>
                     ))}
                   </ul>
@@ -223,8 +232,11 @@ export function ResourceWizardMetadata({
                   <ul className="mt-1 space-y-1">
                     {lintWarnings.map((finding, idx) => (
                       <li className="text-xs text-amber-800" key={idx}>
-                        <span className="font-mono">{formatSchemaLintLocation(finding)}</span>{" "}
-                        <span className="font-medium">[{finding.rule}]</span> {finding.message}
+                        <span className="font-mono">
+                          <bdi>{formatSchemaLintLocation(finding)}</bdi>
+                        </span>{" "}
+                        <span className="font-medium">[{finding.rule}]</span>{" "}
+                        <bdi>{finding.message}</bdi>
                       </li>
                     ))}
                   </ul>
@@ -292,6 +304,7 @@ export function ResourceWizardMetadata({
               <label className="space-y-1">
                 <span className="block text-sm font-medium text-slate-700">Server name</span>
                 <input
+                  dir="auto"
                   type="text"
                   placeholder="e.g., lumen-rag-demo"
                   value={mcpMetadata.serverName || ""}
@@ -299,11 +312,16 @@ export function ResourceWizardMetadata({
                   className="w-full rounded-md border border-slate-300 px-3 py-2 text-sm outline-none focus:border-teal-700 focus:ring-2 focus:ring-teal-100"
                 />
                 <p className="text-xs text-slate-500">Name of the MCP server</p>
+                <DirectionalControlNotice
+                  label="Server name"
+                  value={mcpMetadata.serverName || ""}
+                />
               </label>
 
               <label className="space-y-1">
                 <span className="block text-sm font-medium text-slate-700">Tool name</span>
                 <input
+                  dir="auto"
                   type="text"
                   placeholder="e.g., search_stellar_docs"
                   value={mcpMetadata.toolName || ""}
@@ -311,6 +329,7 @@ export function ResourceWizardMetadata({
                   className="w-full rounded-md border border-slate-300 px-3 py-2 text-sm outline-none focus:border-teal-700 focus:ring-2 focus:ring-teal-100"
                 />
                 <p className="text-xs text-slate-500">Name of the MCP tool</p>
+                <DirectionalControlNotice label="Tool name" value={mcpMetadata.toolName || ""} />
               </label>
             </div>
           </CardBody>

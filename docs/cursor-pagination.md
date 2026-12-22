@@ -50,6 +50,7 @@ const {
 - Deduplication preserves backend ordering (no reordering)
 - Prevents duplicates across refetches and page transitions
 - Implements O(1) dedup with `Set<string>` for performance
+- Each response replaces the current rows, so a page never mixes with the previous one
 
 #### 4. **Error Handling**
 - **Stale cursor:** Backend returns 400 → Shows error → Resets to first page
@@ -450,6 +451,9 @@ To add cursor pagination to a new component:
      urlSearchParams: useSearchParams() as any
    });
    ```
+
+   Memoize `queryFn` with `useCallback`. The hook loads again whenever `queryFn` changes, so a
+   function created on every render keeps refetching.
 
 3. **Add pagination controls:**
    ```typescript

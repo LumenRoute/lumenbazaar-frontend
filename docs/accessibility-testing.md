@@ -39,6 +39,14 @@ pnpm exec playwright test wallet-a11y.spec.ts
 
 This covers keyboard operability of wallet connect/disconnect controls, live region announcements for wallet and receipt states, focus indicators, and reduced-motion behavior.
 
+### Run zoom and reflow coverage
+
+```bash
+pnpm exec playwright test zoom-reflow.spec.ts
+```
+
+This opens every primary route at 320 CSS px and at the 640 x 360 CSS px layout that 200 percent zoom gives a 1280 x 720 window. It fails when a page scrolls horizontally, or when a primary action, error message, dialog, or sticky control cannot be reached. A failure names the route, the viewport, and the elements that overflow.
+
 ### Run specific route
 
 ```bash
@@ -69,6 +77,8 @@ pnpm exec playwright test a11y.spec.ts --reporter=verbose
 
 - **`tests/e2e/a11y.spec.ts`** — Main Playwright test suite that scans all routes
 - **`tests/e2e/wallet-a11y.spec.ts`** — Focused wallet/payment flow accessibility coverage
+- **`tests/e2e/zoom-reflow.spec.ts`** — Reflow coverage at 320 CSS px and 200 percent zoom
+- **`tests/fixtures/reflow.ts`** — Reflow viewports and overflow assertions
 - **`tests/fixtures/routes.ts`** — Central inventory of primary routes and coverage guard
 - **`tests/fixtures/accessibility.ts`** — Shared accessibility assertions
 - **`tests/fixtures/a11y-exceptions.ts`** — Known exceptions with expiry dates

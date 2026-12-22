@@ -2,6 +2,7 @@ import { ArrowRight, CheckCircle2, Clock, ShieldQuestion } from "lucide-react";
 import Link from "next/link";
 
 import { Badge } from "@/components/ui/badge";
+import { BidiText } from "@/components/ui/bidi-text";
 import { Card, CardBody, CardHeader } from "@/components/ui/card";
 import { cn } from "@/lib/cn";
 import type { Resource, Seller } from "@/services/api/schemas";
@@ -83,7 +84,7 @@ export function ResourceCard({
         <div className="min-w-0">
           <div className="flex flex-wrap items-center gap-2">
             <h2 className={cn("font-semibold text-slate-950", compact ? "text-sm" : "text-base")}>
-              {resource.name}
+              <BidiText>{resource.name}</BidiText>
             </h2>
             <Badge tone={resource.type === "http" ? "info" : "neutral"}>{resource.type}</Badge>
             {partialResults ? <Badge tone="warning">Partial ranking</Badge> : null}
@@ -94,7 +95,7 @@ export function ResourceCard({
               compact ? "mt-0.5 line-clamp-2 text-xs leading-5" : "mt-1 text-sm leading-6"
             )}
           >
-            {resource.description}
+            <BidiText>{resource.description}</BidiText>
           </p>
         </div>
         <div className="flex shrink-0 flex-wrap items-center gap-2">
@@ -132,7 +133,7 @@ export function ResourceCard({
             <div>
               <dt className="text-slate-500">Seller</dt>
               <dd className="mt-1 break-all font-medium text-slate-900">
-                {seller?.domain ?? resource.sellerId}
+                <BidiText>{seller?.domain ?? resource.sellerId}</BidiText>
               </dd>
             </div>
           ) : null}
@@ -145,7 +146,9 @@ export function ResourceCard({
           {isVisible("asset") ? (
             <div>
               <dt className="text-slate-500">Asset</dt>
-              <dd className="mt-1 font-medium text-slate-900">{resource.assetCode}</dd>
+              <dd className="mt-1 font-medium text-slate-900">
+                <BidiText>{resource.assetCode}</BidiText>
+              </dd>
             </div>
           ) : null}
           {isVisible("amount") ? (
@@ -168,7 +171,7 @@ export function ResourceCard({
             </Badge>
             <Badge tone={settlementStatus === "settled" ? "success" : "neutral"}>
               <Clock aria-hidden="true" className="h-3.5 w-3.5" />
-              Settlement {settlementStatus}
+              Settlement <BidiText>{settlementStatus}</BidiText>
             </Badge>
             {metadataQuality !== null ? (
               <Badge tone={metadataQuality >= 90 ? "success" : "info"}>
@@ -176,7 +179,9 @@ export function ResourceCard({
               </Badge>
             ) : null}
             {resource.ranking?.matchedTerms.length ? (
-              <Badge tone="neutral">{resource.ranking.matchedTerms.join(", ")}</Badge>
+              <Badge tone="neutral">
+                <BidiText>{resource.ranking.matchedTerms.join(", ")}</BidiText>
+              </Badge>
             ) : null}
           </div>
         ) : null}

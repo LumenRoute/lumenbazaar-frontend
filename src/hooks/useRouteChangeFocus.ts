@@ -1,4 +1,4 @@
-import { useEffect } from "react";
+import { useEffect, useRef } from "react";
 import { usePathname, useSearchParams } from "next/navigation";
 import { handleRouteChangeFocus } from "@/lib/focus-management";
 
@@ -18,10 +18,19 @@ import { handleRouteChangeFocus } from "@/lib/focus-management";
 export function useRouteChangeFocus(): void {
   const pathname = usePathname();
   const searchParams = useSearchParams();
+  const focusedRoute = useRef<string | undefined>(undefined);
 
   useEffect(() => {
     // Combine pathname and search params to detect route changes
     const currentRoute = `${pathname}?${searchParams.toString()}`;
+
+    // Next.js can publish new search params for the same URL. Moving focus again would take it
+    // away from whatever the page or the visitor focused since.
+    if (focusedRoute.current === currentRoute) {
+      return;
+    }
+
+    focusedRoute.current = currentRoute;
     handleRouteChangeFocus();
   }, [pathname, searchParams]);
 }
