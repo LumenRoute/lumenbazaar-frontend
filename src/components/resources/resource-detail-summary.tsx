@@ -3,6 +3,8 @@ import { ExternalLink } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { BidiText, DirectionalControlNotice } from "@/components/ui/bidi-text";
 import { Card, CardBody, CardHeader } from "@/components/ui/card";
+import { ExpandableText, InvisibleCharacterNotice } from "@/components/ui/expandable-text";
+import { METADATA_DISPLAY_LIMITS } from "@/lib/display-limits";
 import type { Receipt, Resource, ResourceAvailabilityHistory, Seller } from "@/services/api/schemas";
 import { useState } from "react";
 import { generateCurlSnippet, generateJavaScriptSnippet } from "@/services/middleware-snippets";
@@ -104,14 +106,26 @@ export function ResourceDetailSummary({
 
       <Card>
         <CardHeader>
-          <h2 className="text-lg font-semibold text-slate-950">
-            <BidiText inspect>{resource.name}</BidiText>
-          </h2>
+          <ExpandableText
+            as="h2"
+            className="text-lg font-semibold text-slate-950"
+            inspect
+            label="resource name"
+            limit={METADATA_DISPLAY_LIMITS.name}
+            value={resource.name}
+          />
           <DirectionalControlNotice label="Resource name" value={resource.name} />
-          <p className="mt-2 text-sm leading-6 text-slate-600">
-            <BidiText inspect>{resource.description}</BidiText>
-          </p>
+          <InvisibleCharacterNotice label="Resource name" value={resource.name} />
+          <ExpandableText
+            as="p"
+            className="mt-2 text-sm leading-6 text-slate-600"
+            inspect
+            label="description"
+            limit={METADATA_DISPLAY_LIMITS.description}
+            value={resource.description}
+          />
           <DirectionalControlNotice label="Description" value={resource.description} />
+          <InvisibleCharacterNotice label="Description" value={resource.description} />
         </CardHeader>
         <CardBody className="grid gap-4 text-sm md:grid-cols-2 xl:grid-cols-3">
           <Field label="Seller" value={seller?.domain ?? resource.sellerId} />
@@ -216,14 +230,18 @@ function Field({ label, value, wrap = false }: { label: string; value: string; w
   return (
     <div className="min-w-0">
       <p className="text-slate-500">{label}</p>
-      <p
+      <ExpandableText
+        as="p"
         className={
           wrap ? "mt-1 break-all font-medium text-slate-900" : "mt-1 font-medium text-slate-900"
         }
-      >
-        <BidiText inspect>{value}</BidiText>
-      </p>
+        inspect
+        label={label.toLowerCase()}
+        limit={METADATA_DISPLAY_LIMITS.url}
+        value={value}
+      />
       <DirectionalControlNotice label={label} value={value} />
+      <InvisibleCharacterNotice label={label} value={value} />
     </div>
   );
 }

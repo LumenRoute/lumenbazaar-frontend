@@ -32,6 +32,101 @@ export class ChallengeError extends Error {
   }
 }
 
+/**
+ * The authorization-relevant terms of a challenge: what a signed payment
+ * commits to. A retry whose terms differ from the ones last shown to the user
+ * must be confirmed again before it can be authorized.
+ */
+export type ChallengeTerms = {
+  amount: string;
+  asset: string;
+  network: string;
+  payTo: string;
+  resourceUrl: string;
+};
+
+export type ChallengeTermField = keyof ChallengeTerms;
+
+const challengeTermFields: ReadonlyArray<ChallengeTermField> = [
+  "network",
+  "asset",
+  "amount",
+  "payTo",
+  "resourceUrl"
+];
+
+export const challengeTermLabels: Record<ChallengeTermField, string> = {
+  amount: "Atomic amount",
+  asset: "Asset contract",
+  network: "Network",
+  payTo: "Pay-to address",
+  resourceUrl: "Resource"
+};
+
+export type ChallengeTermChange = {
+  field: ChallengeTermField;
+  label: string;
+  next: string;
+  previous: string;
+};
+
+/**
+ * Raised when a retried challenge changes authorization-relevant terms. It
+ * carries the fresh, fully validated challenge and every changed field, so a
+ * view can ask for renewed confirmation instead of reusing the old terms.
+ */
+export class ChallengeTermsChangedError extends ChallengeError {
+  readonly challenge: ValidatedPaymentChallenge;
+  readonly changes: ReadonlyArray<ChallengeTermChange>;
+
+  constructor(challenge: ValidatedPaymentChallenge, changes: ReadonlyArray<ChallengeTermChange>) {
+    super(
+      "CHALLENGE_CHANGED",
+      `The resource changed its payment terms (${changes
+        .map((change) => change.label)
+        .join(", ")}). Review and confirm the new terms before continuing.`
+    );
+    this.name = "ChallengeTermsChangedError";
+    this.challenge = challenge;
+    this.changes = changes;
+  }
+}
+
+/** Extracts the authorization-relevant terms from a validated challenge. */
+export function challengeTerms(challenge: ValidatedPaymentChallenge): ChallengeTerms {
+  return {
+    amount: challenge.requirement.amount,
+    asset: challenge.requirement.asset,
+    network: challenge.requirement.network,
+    payTo: challenge.requirement.payTo,
+    resourceUrl: canonicalUrl(challenge.challenge.resource.url)
+  };
+}
+
+/**
+ * Stable fingerprint of the authorization-relevant terms. Fields are written
+ * in a fixed order, so key order, `accepts` order, `extra`, and `extensions`
+ * in the received challenge cannot change it.
+ */
+export function challengeTermsFingerprint(terms: ChallengeTerms): string {
+  return JSON.stringify(challengeTermFields.map((field) => [field, terms[field]]));
+}
+
+/** Lists every authorization-relevant field that differs, in display order. */
+export function diffChallengeTerms(
+  previous: ChallengeTerms,
+  next: ChallengeTerms
+): ChallengeTermChange[] {
+  return challengeTermFields
+    .filter((field) => previous[field] !== next[field])
+    .map((field) => ({
+      field,
+      label: challengeTermLabels[field],
+      next: next[field],
+      previous: previous[field]
+    }));
+}
+
 export type PreservedPaidRequest = {
   body?: string;
   headers: ReadonlyArray<readonly [string, string]>;
@@ -97,6 +192,11 @@ type RequestChallengeOptions = {
   fetchImpl?: typeof fetch;
   now?: () => number;
   previousFingerprint?: string;
+  /**
+   * Terms last shown to the user. When the fresh challenge changes any of
+   * them, `ChallengeTermsChangedError` is thrown with the changed fields.
+   */
+  previousTerms?: ChallengeTerms;
 };
 
 export async function requestPaymentChallenge(
@@ -169,6 +269,11 @@ export async function requestPaymentChallenge(
     requirement
   };
   assertChallengeFresh(validated, receivedAt);
+
+  if (options.previousTerms !== undefined) {
+    const changes = diffChallengeTerms(options.previousTerms, challengeTerms(validated));
+    if (changes.length > 0) throw new ChallengeTermsChangedError(validated, changes);
+  }
   return validated;
 }
 
