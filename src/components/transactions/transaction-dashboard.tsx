@@ -28,20 +28,31 @@ import {
 } from "@/services/payments";
 import {
   loadTransactionExportPreferences,
-  saveTransactionExportPreferences
+  saveTransactionExportPreferences,
+  transactionViewQuery,
+  type TransactionViewState
 } from "@/services/ui-state";
 import { triggerExport } from "@/lib/export-utils";
 import { DiagnosticBundlePanel } from "@/components/transactions/diagnostic-bundle-panel";
 import { SavedViews } from "@/components/transactions/saved-views";
 import { TransactionDetailPanel } from "@/components/transactions/transaction-detail-panel";
 import { RetryComparison } from "@/components/transactions/retry-comparison";
+import {
+  peekInAppReturn,
+  useTransactionViewRestoration
+} from "@/components/transactions/use-transaction-view-restoration";
 import { ExportMenu } from "@/components/ui/export-menu";
 import { PageHeader } from "@/components/layout/page-header";
-import { Badge } from "@/components/ui/badge";
+import { Badge, StatusBadge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardBody, CardHeader } from "@/components/ui/card";
 import { ColumnChooser, type ColumnOption } from "@/components/ui/column-chooser";
-import { EmptyState, ErrorState, ScreenReaderSummary } from "@/components/ui/surfaces";
+import {
+  EmptyState,
+  ErrorState,
+  LoadingState,
+  ScreenReaderSummary
+} from "@/components/ui/surfaces";
 import { FormattedAmountDisplay } from "@/components/ui/formatted-amount";
 import type { NetworkId } from "@/config/networks";
 import { isDemoMode, loadRuntimeConfig } from "@/config/runtime";
@@ -90,7 +101,46 @@ const transactionTableColumns: ColumnOption[] = [
 
 const requiredTransactionColumns = ["attempt", "status"];
 
+/**
+ * Restores the previous view when the page is reached again through an in-app
+ * link, before the workspace reads its filters and cursor from the URL.
+ */
 export function TransactionDashboard() {
+  const config = loadRuntimeConfig();
+  const networkContext = `${config.environment}:${config.defaultNetwork}`;
+  const searchParams = useSearchParams();
+  const router = useRouter();
+  const currentQuery = transactionViewQuery(new URLSearchParams(searchParams.toString()));
+  const [inAppReturn] = useState(() =>
+    peekInAppReturn(new URLSearchParams(searchParams.toString()), networkContext)
+  );
+  const restoredQuery = inAppReturn?.query ?? "";
+  const [ready, setReady] = useState(restoredQuery === "");
+
+  if (!ready && currentQuery === restoredQuery) {
+    setReady(true);
+  }
+
+  useEffect(() => {
+    if (restoredQuery !== "") {
+      router.replace(`/transactions?${restoredQuery}`, { scroll: false });
+    }
+  }, [restoredQuery, router]);
+
+  if (!ready) {
+    return <LoadingState label="Restoring transactions" />;
+  }
+
+  return <TransactionWorkspace inAppReturn={inAppReturn} networkContext={networkContext} />;
+}
+
+function TransactionWorkspace({
+  inAppReturn,
+  networkContext
+}: {
+  inAppReturn: TransactionViewState | undefined;
+  networkContext: string;
+}) {
   const mode = loadRuntimeConfig().environment;
   const demo = isDemoMode(mode);
   const searchParams = useSearchParams();
@@ -174,18 +224,8 @@ export function TransactionDashboard() {
   const filterSignature = JSON.stringify(paginationFilters);
   const previousFilterSignatureRef = useRef(filterSignature);
 
-  // Pagination hook for cursor-based navigation
-  const {
-    rows: paginatedActivity,
-    isLoading,
-    error,
-    hasNextPage,
-    hasPreviousPage,
-    nextPage,
-    previousPage,
-    resetPagination
-  } = useCursorPagination({
-    queryFn: async (cursor) => {
+  const loadPage = useCallback(
+    async (cursor?: string) => {
       if (validFilters === undefined) {
         return { items: [], nextCursor: undefined, previousCursor: undefined };
       }
@@ -217,7 +257,30 @@ export function TransactionDashboard() {
         previousCursor
       };
     },
+    [mode, paginationFilters, validFilters]
+  );
+
+  // Pagination hook for cursor-based navigation
+  const {
+    rows: paginatedActivity,
+    isLoading,
+    error,
+    hasNextPage,
+    hasPreviousPage,
+    nextPage,
+    previousPage,
+    resetPagination
+  } = useCursorPagination({
+    queryFn: loadPage,
     getKey: (item) => item.attempt.id
+  });
+
+  // Declared before the effect that rewrites the URL, which drops the history marker it reads.
+  const rememberView = useTransactionViewRestoration({
+    filterSignature,
+    inAppReturn,
+    networkContext,
+    rowCount: paginatedActivity.length
   });
 
   // Reset pagination when filters change, after the new filter set is committed.
@@ -348,13 +411,14 @@ export function TransactionDashboard() {
 
   const handleOpenTransaction = useCallback(
     (transactionId: string) => {
+      rememberView(transactionId, { leavingPage: false });
       const params = withTransactionSelection(
         new URLSearchParams(window.location.search),
         transactionId
       );
-      router.replace(`/transactions?${params.toString()}`, { scroll: false });
+      router.push(`/transactions?${params.toString()}`, { scroll: false });
     },
-    [router]
+    [rememberView, router]
   );
 
   const exportPreview = useMemo(
@@ -790,6 +854,7 @@ export function TransactionDashboard() {
                 <div
                   aria-label="Scrollable payment activity table"
                   className="overflow-x-auto"
+                  data-transaction-results
                   role="region"
                   tabIndex={0}
                 >
@@ -892,6 +957,9 @@ export function TransactionDashboard() {
                             compareWith={retry}
                             key={item.attempt.id}
                             onCompare={(other) => setComparison([item, other])}
+                            onLeave={(transactionId) =>
+                              rememberView(transactionId, { leavingPage: true })
+                            }
                             onOpenTransaction={handleOpenTransaction}
                             visibleColumns={visibleColumns}
                           />
@@ -942,12 +1010,14 @@ function TransactionRow({
   activity,
   compareWith,
   onCompare,
+  onLeave,
   onOpenTransaction,
   visibleColumns
 }: {
   activity: PaymentActivity;
   compareWith?: PaymentActivity;
   onCompare: (other: PaymentActivity) => void;
+  onLeave: (transactionId: string) => void;
   onOpenTransaction: (transactionId: string) => void;
   visibleColumns: string[];
 }) {
@@ -1006,6 +1076,7 @@ function TransactionRow({
             <Link
               className="font-medium text-teal-700 hover:text-teal-900"
               href={`/resources/${activity.resource.id}`}
+              onNavigate={() => onLeave(activity.attempt.id)}
             >
               {activity.resource.name}
             </Link>
@@ -1017,10 +1088,7 @@ function TransactionRow({
       )}
       {visibleColumns.includes("status") && (
         <td className="px-3 py-3" headers="transaction-head-status">
-          <Badge tone={transactionTone(status)}>
-            <span className="sr-only">Status: </span>
-            {status}
-          </Badge>
+          <StatusBadge status={status} subject="Status" />
         </td>
       )}
       {visibleColumns.includes("amount") && (
@@ -1045,7 +1113,11 @@ function TransactionRow({
         <td className="px-3 py-3">
           {activity.attempt.failureCode ? (
             <div className="max-w-xs">
-              <Badge tone="danger">{activity.attempt.failureCode}</Badge>
+              <StatusBadge
+                label={activity.attempt.failureCode}
+                status="failed"
+                subject="Failure code"
+              />
               <p className="mt-1 text-xs leading-5 text-slate-600">
                 {activity.attempt.failureReason}
               </p>
@@ -1112,20 +1184,4 @@ function TransactionRow({
       )}
     </tr>
   );
-}
-
-function transactionTone(status: PaymentActivityStatus) {
-  if (status === "settled") {
-    return "success";
-  }
-
-  if (status === "failed") {
-    return "danger";
-  }
-
-  if (status === "verified" || status === "pending") {
-    return "warning";
-  }
-
-  return "neutral";
 }

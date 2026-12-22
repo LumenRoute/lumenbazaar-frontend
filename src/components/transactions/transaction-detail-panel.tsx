@@ -3,9 +3,13 @@
 import { ExternalLink, ReceiptText, X } from "lucide-react";
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
-import { useCallback, useEffect } from "react";
+import { useCallback, useEffect, useRef } from "react";
 
-import { Badge } from "@/components/ui/badge";
+import {
+  afterRouteFocus,
+  focusTransaction
+} from "@/components/transactions/use-transaction-view-restoration";
+import { Badge, StatusBadge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
   explorerTransactionUrl,
@@ -28,18 +32,44 @@ export function TransactionDetailPanel({ activities }: { activities: PaymentActi
   const transactionId = transactionIdFromParams(new URLSearchParams(searchParams.toString()));
   const result = resolveTransactionDetail(transactionId, activities);
 
+  const openedFromList = useRef(false);
+  const closing = useRef(false);
+  const lastTransactionId = useRef<string | undefined>(undefined);
+
   const close = useCallback(() => {
+    if (closing.current) {
+      return;
+    }
+
+    closing.current = true;
+
+    // Details opened from the list own a history entry, so closing is the same step as browser back.
+    if (openedFromList.current) {
+      router.back();
+      return;
+    }
+
     const params = withoutTransactionSelection(new URLSearchParams(window.location.search));
     const query = params.toString();
     router.replace(`${pathname}${query ? `?${query}` : ""}`, { scroll: false });
+  }, [pathname, router]);
 
-    requestAnimationFrame(() => {
-      const trigger = document.querySelector<HTMLElement>(
-        `[data-transaction-id="${cssEscape(transactionId ?? "")}"]`
-      );
-      trigger?.focus();
-    });
-  }, [pathname, router, transactionId]);
+  useEffect(() => {
+    closing.current = false;
+
+    if (transactionId !== undefined) {
+      lastTransactionId.current = transactionId;
+      return;
+    }
+
+    openedFromList.current = true;
+
+    if (lastTransactionId.current !== undefined) {
+      const closedTransactionId = lastTransactionId.current;
+      lastTransactionId.current = undefined;
+      afterRouteFocus(() => focusTransaction(closedTransactionId));
+    }
+  }, [transactionId]);
 
   useEffect(() => {
     if (transactionId === undefined) {
@@ -131,9 +161,7 @@ function FoundDetail({ activity }: { activity: PaymentActivity }) {
   return (
     <>
       <div className="flex flex-wrap items-center gap-2">
-        <Badge tone={status === "failed" ? "danger" : status === "settled" ? "success" : "warning"}>
-          {status}
-        </Badge>
+        <StatusBadge status={status} subject="Status" />
         <Badge tone="neutral">{activity.attempt.network}</Badge>
       </div>
 
@@ -168,7 +196,11 @@ function FoundDetail({ activity }: { activity: PaymentActivity }) {
         <h3 className="text-sm font-semibold text-slate-900">Failure</h3>
         {activity.attempt.failureCode ? (
           <div className="mt-2 rounded-md border border-red-200 bg-red-50 p-3">
-            <Badge tone="danger">{activity.attempt.failureCode}</Badge>
+            <StatusBadge
+              label={activity.attempt.failureCode}
+              status="failed"
+              subject="Failure code"
+            />
             <p className="mt-2 text-sm leading-6 text-red-900">{activity.attempt.failureReason}</p>
           </div>
         ) : (
@@ -216,12 +248,4 @@ function DetailItem({ label, value }: { label: string; value: string }) {
       <dd className="mt-1 break-all text-sm text-slate-900">{value}</dd>
     </div>
   );
-}
-
-function cssEscape(value: string) {
-  if (typeof CSS !== "undefined" && typeof CSS.escape === "function") {
-    return CSS.escape(value);
-  }
-
-  return value.replace(/["\\]/g, "");
 }
