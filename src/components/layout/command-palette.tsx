@@ -168,7 +168,7 @@ export function CommandPalette() {
             ref={dialogRef}
             aria-label="Command palette"
             aria-modal="true"
-            className="w-full max-w-lg rounded-lg border border-slate-200 bg-white shadow-xl"
+            className="flex max-h-full w-full max-w-lg flex-col rounded-lg border border-slate-200 bg-white shadow-xl"
             onKeyDown={handleDialogKeyDown}
             role="dialog"
           >
@@ -196,7 +196,7 @@ export function CommandPalette() {
                 value={query}
               />
             </div>
-            <div className="max-h-80 overflow-y-auto p-2">
+            <div className="max-h-80 min-h-0 overflow-y-auto p-2">
               {results.length === 0 ? (
                 <p className="px-3 py-6 text-center text-sm text-slate-600" role="status">
                   No matching commands.
