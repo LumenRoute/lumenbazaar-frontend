@@ -1,3 +1,4 @@
+import { escapeDirectionalControlsInJson, isolateInText } from "@/lib/bidi";
 import type { JsonObject, JsonValue } from "@/services/api/schemas";
 
 export const SCHEMA_VIRTUALIZATION_THRESHOLD = 50;
@@ -119,7 +120,7 @@ export function lintSchema(schema: JsonObject, document: SchemaLintDocument): Sc
               entryPointer,
               "error",
               "required.undeclared",
-              `Required property \"${entry}\" is not declared in properties.`
+              `Required property \"${isolateInText(entry)}\" is not declared in properties.`
             );
           }
           if (seen.has(entry)) {
@@ -127,7 +128,7 @@ export function lintSchema(schema: JsonObject, document: SchemaLintDocument): Sc
               entryPointer,
               "warning",
               "required.duplicate",
-              `Required property \"${entry}\" is listed more than once.`
+              `Required property \"${isolateInText(entry)}\" is listed more than once.`
             );
           }
           seen.add(entry);
@@ -215,7 +216,7 @@ export function lintResourceSchemas(
 }
 
 export function formatSchemaLintLocation(finding: SchemaLintFinding) {
-  return `${finding.document}Schema ${finding.path}`;
+  return `${finding.document}Schema ${isolateInText(finding.path)}`;
 }
 
 export function validateResourceSchemas(
@@ -278,8 +279,9 @@ export function generateSchemaExample(schema: JsonObject, depth = 0, seenRefs = 
   );
 }
 
+/** Hidden directional controls are written as escapes, so parsing returns the same value. */
 export function prettyJson(value: JsonValue) {
-  return JSON.stringify(value, null, 2);
+  return escapeDirectionalControlsInJson(JSON.stringify(value, null, 2));
 }
 
 function exampleForProperty(schema: JsonValue, root: JsonObject, stack: JsonObject[]): JsonValue {

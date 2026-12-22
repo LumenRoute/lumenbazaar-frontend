@@ -14,13 +14,13 @@ describe("ResourceSchemaViewer", () => {
     const originalConsoleError = console.error;
     console.error = () => {};
     try {
-    const badSchema = null as any;
-    render(
-      <ResourceSchemaViewer
-        inputSchema={badSchema}
-        outputSchema={{ type: "object", properties: { ok: { type: "string" } } }}
-      />
-    );
+      const badSchema = null as any;
+      render(
+        <ResourceSchemaViewer
+          inputSchema={badSchema}
+          outputSchema={{ type: "object", properties: { ok: { type: "string" } } }}
+        />
+      );
 
       expect(screen.getByText("Unable to render Input schema")).toBeInTheDocument();
       expect(screen.getByText("Schema valid")).toBeInTheDocument();
@@ -130,5 +130,18 @@ describe("ResourceSchemaViewer", () => {
     expect(screen.getByText("oneOf[1]")).toBeInTheDocument();
     expect(screen.getByText("[kind: cat]")).toBeInTheDocument();
     expect(screen.getByText("[kind: dog]")).toBeInTheDocument();
+  });
+
+  it("isolates mixed-direction field names and reveals hidden controls", () => {
+    const schema = {
+      properties: { "ci\u202ety": { type: "string" }, مدينة: { type: "string" } },
+      type: "object"
+    } as unknown as JsonObject;
+
+    render(<ResourceSchemaViewer inputSchema={schema} outputSchema={{ type: "object" }} />);
+
+    expect(screen.getByText("ci[U+202E]ty", { selector: "bdi" })).toBeInTheDocument();
+    expect(screen.getByText("مدينة", { selector: "bdi" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Copy link to ci[U+202E]ty" })).toBeInTheDocument();
   });
 });

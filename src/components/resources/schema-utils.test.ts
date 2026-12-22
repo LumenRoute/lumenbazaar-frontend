@@ -8,6 +8,7 @@ import {
   flattenSchemaForVirtualization,
   lintResourceSchemas,
   lintSchema,
+  prettyJson,
   validateResourceSchemas
 } from "./schema-utils";
 
@@ -275,5 +276,28 @@ describe("schema lint feedback", () => {
     );
 
     expect(findings[0]?.path).toBe("/properties/a~1b~0c/type");
+  });
+
+  it("keeps hidden directional controls visible and lossless in JSON views", () => {
+    const stored = { "na\u202eme": "שלום", type: "object" };
+    const json = prettyJson(stored);
+
+    expect(json).toContain("na\\u202eme");
+    expect(json).toContain("שלום");
+    expect(JSON.parse(json)).toEqual(stored);
+  });
+
+  it("isolates right-to-left field names inside lint messages", () => {
+    const findings = lintSchema(
+      { properties: {}, required: ["مدينة", "ci\u202ety"], type: "object" },
+      "input"
+    );
+
+    const undeclared = findings.filter((finding) => finding.rule === "required.undeclared");
+
+    expect(undeclared.map((finding) => finding.message)).toEqual([
+      'Required property "\u2068مدينة\u2069" is not declared in properties.',
+      'Required property "ci[U+202E]ty" is not declared in properties.'
+    ]);
   });
 });
