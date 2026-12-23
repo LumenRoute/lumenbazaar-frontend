@@ -10,6 +10,46 @@ import {
 
 export const frontendSettingsStorageKey = "lumenbazaar.frontend.settings.v1";
 
+export const operatorRefreshIntervals = [0, 10, 30, 60, 300] as const;
+export type OperatorRefreshInterval = (typeof operatorRefreshIntervals)[number];
+
+export const operatorRefreshStorageKeys = {
+  dashboard: "lumenbazaar.frontend.operator.refresh.dashboard.v1",
+  health: "lumenbazaar.frontend.operator.refresh.health.v1",
+  conformance: "lumenbazaar.frontend.operator.refresh.conformance.v1"
+} as const;
+
+export type OperatorViewKey = keyof typeof operatorRefreshStorageKeys;
+
+export function loadOperatorRefreshInterval(
+  view: OperatorViewKey,
+  storage: StorageLike | undefined = browserStorage()
+): OperatorRefreshInterval {
+  const key = operatorRefreshStorageKeys[view];
+  const raw = storage?.getItem(key);
+  if (raw === null || raw === undefined) {
+    return 30;
+  }
+  const parsed = Number(raw);
+  if ((operatorRefreshIntervals as readonly number[]).includes(parsed)) {
+    return parsed as OperatorRefreshInterval;
+  }
+  return 30;
+}
+
+export function saveOperatorRefreshInterval(
+  view: OperatorViewKey,
+  interval: OperatorRefreshInterval,
+  storage: StorageLike | undefined = browserStorage()
+): OperatorRefreshInterval {
+  if (!(operatorRefreshIntervals as readonly number[]).includes(interval)) {
+    throw new Error("Invalid operator refresh interval");
+  }
+  const key = operatorRefreshStorageKeys[view];
+  storage?.setItem(key, String(interval));
+  return interval;
+}
+
 const walletPreferenceSchema = z.enum(["freighter", "manual", "none"]);
 
 /** Bounded display densities for discovery results. */
@@ -128,6 +168,37 @@ export function resetDiscoveryDensity(
 }
 
 /**
+ * Browser-local telemetry preference. `null` means no explicit choice yet and
+ * the runtime config flag decides.
+ */
+export const telemetryPreferenceStorageKey = "lumenbazaar.frontend.telemetry.v1";
+export const telemetryPreferenceSchema = z.enum(["enabled", "disabled"]);
+export type TelemetryPreference = z.infer<typeof telemetryPreferenceSchema>;
+
+export function loadTelemetryPreference(
+  storage: StorageLike | undefined = browserStorage()
+): TelemetryPreference | null {
+  const raw = storage?.getItem(telemetryPreferenceStorageKey);
+  if (raw === null || raw === undefined) return null;
+  const parsed = telemetryPreferenceSchema.safeParse(raw);
+  return parsed.success ? parsed.data : null;
+}
+
+export function saveTelemetryPreference(
+  preference: TelemetryPreference,
+  storage: StorageLike | undefined = browserStorage()
+): TelemetryPreference {
+  const parsed = telemetryPreferenceSchema.parse(preference);
+  storage?.setItem(telemetryPreferenceStorageKey, parsed);
+  return parsed;
+}
+
+export function resetTelemetryPreference(storage: StorageLike | undefined = browserStorage()) {
+  storage?.removeItem(telemetryPreferenceStorageKey);
+  return null;
+}
+
+/**
  * Browser-local keys removed by Settings > "Clear local data": frontend
  * preferences, the discovery density preference, and saved discovery searches.
  *
@@ -154,6 +225,68 @@ export function clearFrontendLocalData(
   clearSavedDiscoverySearches(storage);
 
   return defaultFrontendSettings();
+}
+
+export const sellerApiKeysStorageKey = "lumenbazaar.frontend.seller-api-keys.v1";
+
+export const sellerApiKeySchema = z.object({
+  id: z.string(),
+  label: z.string(),
+  scopes: z.array(z.string()),
+  createdAt: z.string(),
+  lastUse: z.string().nullable(),
+  status: z.enum(["active", "revoked"]),
+  secret: z.string().optional()
+});
+
+export type SellerApiKey = z.infer<typeof sellerApiKeySchema>;
+
+export function loadSellerApiKeys(storage: StorageLike | undefined = browserStorage()): SellerApiKey[] {
+  if (!storage) return [];
+  const raw = storage.getItem(sellerApiKeysStorageKey);
+  if (!raw) {
+    const initial: SellerApiKey[] = [
+      {
+        id: "key_default_1",
+        label: "Default Seller Key",
+        scopes: ["resources:write", "payments:read"],
+        createdAt: new Date().toISOString(),
+        lastUse: null,
+        status: "active"
+      }
+    ];
+    storage.setItem(sellerApiKeysStorageKey, JSON.stringify(initial));
+    return initial;
+  }
+  try {
+    return z.array(sellerApiKeySchema).parse(JSON.parse(raw));
+  } catch {
+    return [];
+  }
+}
+
+export function rotateSellerApiKey(label: string, scopes: string[], storage: StorageLike | undefined = browserStorage()): { key: SellerApiKey; secret: string } {
+  const keys = loadSellerApiKeys(storage);
+  const newId = "key_" + Math.random().toString(36).substring(2, 9);
+  const secret = "lb_sk_live_" + Math.random().toString(36).substring(2, 15) + Math.random().toString(36).substring(2, 15);
+  const newKey: SellerApiKey = {
+    id: newId,
+    label,
+    scopes,
+    createdAt: new Date().toISOString(),
+    lastUse: null,
+    status: "active"
+  };
+  const updated = [newKey, ...keys];
+  storage?.setItem(sellerApiKeysStorageKey, JSON.stringify(updated));
+  return { key: newKey, secret };
+}
+
+export function revokeSellerApiKey(id: string, storage: StorageLike | undefined = browserStorage()): SellerApiKey[] {
+  const keys = loadSellerApiKeys(storage);
+  const updated = keys.map((k) => k.id === id ? { ...k, status: "revoked" as const } : k);
+  storage?.setItem(sellerApiKeysStorageKey, JSON.stringify(updated));
+  return updated;
 }
 
 function browserStorage(): StorageLike | undefined {

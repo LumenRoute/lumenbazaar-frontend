@@ -4,10 +4,13 @@ import { Copy, Code2, AlertCircle } from "lucide-react";
 import { useState } from "react";
 
 import { Badge } from "@/components/ui/badge";
+import { DirectionalControlNotice } from "@/components/ui/bidi-text";
 import { Button } from "@/components/ui/button";
 import { Card, CardBody, CardHeader } from "@/components/ui/card";
 import {
   buildExampleFromSchema,
+  formatSchemaLintLocation,
+  lintResourceSchemas,
   prettyJson,
   validateResourceSchemas
 } from "@/components/resources/schema-utils";
@@ -47,6 +50,9 @@ export function ResourceWizardMetadata({
   const outputSchema = draft.outputSchema || DEFAULT_OUTPUT_SCHEMA;
 
   const validation = validateResourceSchemas(inputSchema, outputSchema);
+  const lintFindings = lintResourceSchemas(inputSchema, outputSchema);
+  const lintErrors = lintFindings.filter((finding) => finding.severity === "error");
+  const lintWarnings = lintFindings.filter((finding) => finding.severity === "warning");
   const inputExample = buildExampleFromSchema(inputSchema);
   const outputExample = buildExampleFromSchema(outputSchema);
 
@@ -109,8 +115,19 @@ export function ResourceWizardMetadata({
       newErrors.outputSchema = "Output schema must be a valid object schema";
     }
 
+    if (lintErrors.length > 0) {
+      if (lintErrors.some((finding) => finding.document === "input")) {
+        newErrors.inputSchema =
+          newErrors.inputSchema ?? "Fix blocking input schema errors before continuing";
+      }
+      if (lintErrors.some((finding) => finding.document === "output")) {
+        newErrors.outputSchema =
+          newErrors.outputSchema ?? "Fix blocking output schema errors before continuing";
+      }
+    }
+
     setErrors(newErrors);
-    return Object.keys(newErrors).length === 0;
+    return Object.keys(newErrors).length === 0 && lintErrors.length === 0;
   }
 
   function handleNext() {
@@ -152,6 +169,7 @@ export function ResourceWizardMetadata({
                     : "border-slate-300 focus:ring-teal-100"
                 } focus:border-teal-700 focus:ring-2 p-3`}
               />
+              <DirectionalControlNotice label="Input schema" value={JSON.stringify(inputSchema)} />
               {errors.inputSchema ? (
                 <div className="flex items-start gap-2 rounded-md border border-red-200 bg-red-50 p-2">
                   <AlertCircle className="h-4 w-4 flex-shrink-0 text-red-600" aria-hidden="true" />
@@ -174,6 +192,10 @@ export function ResourceWizardMetadata({
                     : "border-slate-300 focus:ring-teal-100"
                 } focus:border-teal-700 focus:ring-2 p-3`}
               />
+              <DirectionalControlNotice
+                label="Output schema"
+                value={JSON.stringify(outputSchema)}
+              />
               {errors.outputSchema ? (
                 <div className="flex items-start gap-2 rounded-md border border-red-200 bg-red-50 p-2">
                   <AlertCircle className="h-4 w-4 flex-shrink-0 text-red-600" aria-hidden="true" />
@@ -183,15 +205,43 @@ export function ResourceWizardMetadata({
             </div>
           </div>
 
-          {/* Validation Status */}
-          {validation.messages.length > 0 ? (
-            <div className="rounded-md border border-amber-200 bg-amber-50 p-3">
-              <p className="text-xs font-medium text-amber-900">Schema validation</p>
-              {validation.messages.map((msg, idx) => (
-                <p key={idx} className="text-xs text-amber-800">
-                  • {msg}
-                </p>
-              ))}
+          {/* Lint feedback: blocking errors and advisory warnings */}
+          {lintFindings.length > 0 ? (
+            <div className="space-y-3">
+              {lintErrors.length > 0 ? (
+                <div className="rounded-md border border-red-200 bg-red-50 p-3" role="alert">
+                  <p className="text-xs font-semibold text-red-900">Blocking schema errors</p>
+                  <ul className="mt-1 space-y-1">
+                    {lintErrors.map((finding, idx) => (
+                      <li className="text-xs text-red-800" key={idx}>
+                        <span className="font-mono">
+                          <bdi>{formatSchemaLintLocation(finding)}</bdi>
+                        </span>{" "}
+                        <span className="font-medium">[{finding.rule}]</span>{" "}
+                        <bdi>{finding.message}</bdi>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              ) : null}
+              {lintWarnings.length > 0 ? (
+                <div className="rounded-md border border-amber-200 bg-amber-50 p-3">
+                  <p className="text-xs font-semibold text-amber-900">
+                    Schema warnings (review only)
+                  </p>
+                  <ul className="mt-1 space-y-1">
+                    {lintWarnings.map((finding, idx) => (
+                      <li className="text-xs text-amber-800" key={idx}>
+                        <span className="font-mono">
+                          <bdi>{formatSchemaLintLocation(finding)}</bdi>
+                        </span>{" "}
+                        <span className="font-medium">[{finding.rule}]</span>{" "}
+                        <bdi>{finding.message}</bdi>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              ) : null}
             </div>
           ) : null}
 
@@ -254,6 +304,7 @@ export function ResourceWizardMetadata({
               <label className="space-y-1">
                 <span className="block text-sm font-medium text-slate-700">Server name</span>
                 <input
+                  dir="auto"
                   type="text"
                   placeholder="e.g., lumen-rag-demo"
                   value={mcpMetadata.serverName || ""}
@@ -261,11 +312,16 @@ export function ResourceWizardMetadata({
                   className="w-full rounded-md border border-slate-300 px-3 py-2 text-sm outline-none focus:border-teal-700 focus:ring-2 focus:ring-teal-100"
                 />
                 <p className="text-xs text-slate-500">Name of the MCP server</p>
+                <DirectionalControlNotice
+                  label="Server name"
+                  value={mcpMetadata.serverName || ""}
+                />
               </label>
 
               <label className="space-y-1">
                 <span className="block text-sm font-medium text-slate-700">Tool name</span>
                 <input
+                  dir="auto"
                   type="text"
                   placeholder="e.g., search_stellar_docs"
                   value={mcpMetadata.toolName || ""}
@@ -273,6 +329,7 @@ export function ResourceWizardMetadata({
                   className="w-full rounded-md border border-slate-300 px-3 py-2 text-sm outline-none focus:border-teal-700 focus:ring-2 focus:ring-teal-100"
                 />
                 <p className="text-xs text-slate-500">Name of the MCP tool</p>
+                <DirectionalControlNotice label="Tool name" value={mcpMetadata.toolName || ""} />
               </label>
             </div>
           </CardBody>

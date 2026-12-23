@@ -2,19 +2,21 @@
 
 import { useQuery } from "@tanstack/react-query";
 import { RefreshCcw, ShieldCheck } from "lucide-react";
-import { useMemo, useState } from "react";
+import { useState } from "react";
 
 import { PageHeader } from "@/components/layout/page-header";
-import { Badge } from "@/components/ui/badge";
+import { Badge, StatusBadge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardBody, CardHeader } from "@/components/ui/card";
 import { ColumnChooser, type ColumnOption } from "@/components/ui/column-chooser";
 import { DataFreshnessBadge } from "@/components/ui/data-freshness-badge";
 import { ErrorState, LoadingState } from "@/components/ui/surfaces";
 import { queryKeys } from "@/services/api/query";
-import { loadOperatorSnapshot, statusTone, type OperatorHealthRow } from "@/services/operators";
+import { loadOperatorSnapshot, type OperatorHealthRow } from "@/services/operators";
 import { normalizeUiError } from "@/services/ui-state";
 import { getVisibleColumns } from "@/services/column-preferences";
+
+import { DependencyLatencyPanel } from "./dependency-latency-panel";
 
 export function OperatorHealthPage() {
   const {
@@ -81,6 +83,7 @@ export function OperatorHealthPage() {
         </div>
 
         <OperatorHealthTable rows={snapshot.healthRows} />
+        <DependencyLatencyPanel rows={snapshot.latencyRows ?? []} />
       </div>
     </>
   );
@@ -98,7 +101,10 @@ const requiredOperatorColumns = ["service", "status"];
 
 export function OperatorHealthTable({ rows }: { rows: OperatorHealthRow[] }) {
   const [visibleColumns, setVisibleColumns] = useState(
-    getVisibleColumns("operator-health-table", operatorTableColumns.map((c) => c.id))
+    getVisibleColumns(
+      "operator-health-table",
+      operatorTableColumns.map((c) => c.id)
+    )
   );
 
   const handleColumnsChange = (newVisibleColumns: string[]) => {
@@ -154,7 +160,7 @@ export function OperatorHealthTable({ rows }: { rows: OperatorHealthRow[] }) {
                 )}
                 {visibleColumns.includes("status") && (
                   <td className="px-3 py-3">
-                    <Badge tone={statusTone(row.status)}>{row.status}</Badge>
+                    <StatusBadge status={row.status} />
                   </td>
                 )}
                 {visibleColumns.includes("checkedAt") && (

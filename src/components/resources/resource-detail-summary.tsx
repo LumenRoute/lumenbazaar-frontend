@@ -1,12 +1,14 @@
 import { ExternalLink } from "lucide-react";
 
 import { Badge } from "@/components/ui/badge";
+import { BidiText, DirectionalControlNotice } from "@/components/ui/bidi-text";
 import { Card, CardBody, CardHeader } from "@/components/ui/card";
 import type { Receipt, Resource, ResourceAvailabilityHistory, Seller } from "@/services/api/schemas";
 import { useState } from "react";
+import { generateCurlSnippet, generateJavaScriptSnippet } from "@/services/middleware-snippets";
 import { saveSavedResourceSnapshot, type SavedResourceSnapshot } from "@/services/bookmarks";
 import { resourceHealth } from "@/services/resource-health";
-
+import { DetailField } from "./detail-field";
 import { ResourceHealthPanel } from "./resource-health";
 import { ResourceAvailabilityChart } from "./resource-availability-chart";
 
@@ -66,10 +68,12 @@ export function ResourceDetailSummary({
                 <li>Price changed: {changeSummary.baseline.price} → {resource.amount}</li>
               )}
               {changeSummary.assetChanged && (
-                <li>Asset changed: {changeSummary.baseline.asset} → {resource.assetCode}:{resource.assetIssuer}</li>
+                <li>Asset changed: <BidiText inspect>{changeSummary.baseline.asset}</BidiText> →{" "}
+                  <BidiText inspect>{`${resource.assetCode}:${resource.assetIssuer}`}</BidiText></li>
               )}
               {changeSummary.endpointChanged && (
-                <li>Endpoint URL changed: {changeSummary.baseline.endpoint} → {resource.url}</li>
+                <li>Endpoint URL changed: <BidiText inspect>{changeSummary.baseline.endpoint}</BidiText> →{" "}
+                  <BidiText inspect>{resource.url}</BidiText></li>
               )}
               {changeSummary.schemaChanged && (
                 <li>Schema updated</li>
@@ -100,8 +104,14 @@ export function ResourceDetailSummary({
 
       <Card>
         <CardHeader>
-          <h2 className="text-lg font-semibold text-slate-950">{resource.name}</h2>
-          <p className="mt-2 text-sm leading-6 text-slate-600">{resource.description}</p>
+          <h2 className="text-lg font-semibold text-slate-950">
+            <BidiText inspect>{resource.name}</BidiText>
+          </h2>
+          <DirectionalControlNotice label="Resource name" value={resource.name} />
+          <p className="mt-2 text-sm leading-6 text-slate-600">
+            <BidiText inspect>{resource.description}</BidiText>
+          </p>
+          <DirectionalControlNotice label="Description" value={resource.description} />
         </CardHeader>
         <CardBody className="grid gap-4 text-sm md:grid-cols-2 xl:grid-cols-3">
           <Field label="Seller" value={seller?.domain ?? resource.sellerId} />
@@ -132,6 +142,40 @@ export function ResourceDetailSummary({
           <Field label="Asset" value={`${resource.assetCode}:${resource.assetIssuer}`} wrap />
           <Field label="Amount" value={resource.amount} />
           <Field label="Recipient" value={resource.payTo} wrap />
+        </CardBody>
+      </Card>
+
+      <Card>
+        <CardHeader>
+          <h2 className="text-lg font-semibold text-slate-950">Invocation Snippets</h2>
+          <p className="mt-1 text-sm text-slate-600">Safe starter snippets derived from the published resource contract with placeholder credentials.</p>
+        </CardHeader>
+        <CardBody className="space-y-4">
+          {resource.type === "http" ? (
+            <div className="grid gap-4">
+              <div>
+                <h3 className="text-sm font-medium text-slate-900 mb-1">cURL</h3>
+                <DetailField field={{ id: "curl-snippet", label: "cURL invocation snippet", value: generateCurlSnippet({ name: resource.name, description: resource.description, type: resource.type, url: resource.url, routeTemplate: resource.routeTemplate, network: resource.network, assetCode: resource.assetCode, assetIssuer: resource.assetIssuer, amount: resource.amount, payTo: resource.payTo, inputSchema: resource.inputSchema, outputSchema: resource.outputSchema, extensions: resource.extensions, createdAt: "", updatedAt: "", status: "draft" }) }}>
+                  <pre className="overflow-x-auto rounded bg-slate-900 p-3 text-xs text-slate-100 font-mono">
+                    <BidiText inspect>{generateCurlSnippet({ name: resource.name, description: resource.description, type: resource.type, url: resource.url, routeTemplate: resource.routeTemplate, network: resource.network, assetCode: resource.assetCode, assetIssuer: resource.assetIssuer, amount: resource.amount, payTo: resource.payTo, inputSchema: resource.inputSchema, outputSchema: resource.outputSchema, extensions: resource.extensions, createdAt: "", updatedAt: "", status: "draft" })}</BidiText>
+                  </pre>
+                </DetailField>
+              </div>
+              <div>
+                <h3 className="text-sm font-medium text-slate-900 mb-1">JavaScript (Fetch)</h3>
+                <DetailField field={{ id: "js-snippet", label: "JavaScript invocation snippet", value: generateJavaScriptSnippet({ name: resource.name, description: resource.description, type: resource.type, url: resource.url, routeTemplate: resource.routeTemplate, network: resource.network, assetCode: resource.assetCode, assetIssuer: resource.assetIssuer, amount: resource.amount, payTo: resource.payTo, inputSchema: resource.inputSchema, outputSchema: resource.outputSchema, extensions: resource.extensions, createdAt: "", updatedAt: "", status: "draft" }) }}>
+                  <pre className="overflow-x-auto rounded bg-slate-900 p-3 text-xs text-slate-100 font-mono">
+                    <BidiText inspect>{generateJavaScriptSnippet({ name: resource.name, description: resource.description, type: resource.type, url: resource.url, routeTemplate: resource.routeTemplate, network: resource.network, assetCode: resource.assetCode, assetIssuer: resource.assetIssuer, amount: resource.amount, payTo: resource.payTo, inputSchema: resource.inputSchema, outputSchema: resource.outputSchema, extensions: resource.extensions, createdAt: "", updatedAt: "", status: "draft" })}</BidiText>
+                  </pre>
+                </DetailField>
+              </div>
+            </div>
+          ) : (
+            <div className="rounded-md border border-amber-200 bg-amber-50 p-4 text-sm text-amber-800">
+              <p className="font-medium">Invocation snippets are currently limited to HTTP resource types.</p>
+              <p className="mt-1 text-xs text-amber-700">Selected resource type ({resource.type}) does not support standard cURL/fetch code generation.</p>
+            </div>
+          )}
         </CardBody>
       </Card>
 
@@ -177,8 +221,9 @@ function Field({ label, value, wrap = false }: { label: string; value: string; w
           wrap ? "mt-1 break-all font-medium text-slate-900" : "mt-1 font-medium text-slate-900"
         }
       >
-        {value}
+        <BidiText inspect>{value}</BidiText>
       </p>
+      <DirectionalControlNotice label={label} value={value} />
     </div>
   );
 }

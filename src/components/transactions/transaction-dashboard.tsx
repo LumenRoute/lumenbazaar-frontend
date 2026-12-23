@@ -1,8 +1,10 @@
 "use client";
 
 import {
+  Check,
   ChevronLeft,
   ChevronRight,
+  Copy,
   ExternalLink,
   Filter,
   Loader2,
@@ -14,23 +16,48 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { tryFormatAmount } from "@/lib/amount-formatter";
-import { exportToJSON, exportToCSV } from "@/services/payments";
+import {
+  buildTransactionExportPreview,
+  computeExportChecksum,
+  EXPORT_TIMEZONES,
+  exportToCSV,
+  exportToJSON,
+  RECEIPT_EXPORT_COLUMNS,
+  resolveExportColumns,
+  SENSITIVE_EXPORT_FIELDS
+} from "@/services/payments";
+import {
+  loadTransactionExportPreferences,
+  saveTransactionExportPreferences,
+  transactionViewQuery,
+  type TransactionViewState
+} from "@/services/ui-state";
 import { triggerExport } from "@/lib/export-utils";
 import { DiagnosticBundlePanel } from "@/components/transactions/diagnostic-bundle-panel";
 import { SavedViews } from "@/components/transactions/saved-views";
 import { TransactionDetailPanel } from "@/components/transactions/transaction-detail-panel";
 import { RetryComparison } from "@/components/transactions/retry-comparison";
+import {
+  peekInAppReturn,
+  useTransactionViewRestoration
+} from "@/components/transactions/use-transaction-view-restoration";
 import { ExportMenu } from "@/components/ui/export-menu";
 import { PageHeader } from "@/components/layout/page-header";
-import { Badge } from "@/components/ui/badge";
+import { Badge, StatusBadge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardBody, CardHeader } from "@/components/ui/card";
 import { ColumnChooser, type ColumnOption } from "@/components/ui/column-chooser";
-import { EmptyState, ErrorState } from "@/components/ui/surfaces";
+import {
+  EmptyState,
+  ErrorState,
+  LoadingState,
+  ScreenReaderSummary
+} from "@/components/ui/surfaces";
 import { FormattedAmountDisplay } from "@/components/ui/formatted-amount";
 import type { NetworkId } from "@/config/networks";
 import { isDemoMode, loadRuntimeConfig } from "@/config/runtime";
 import { useCursorPagination } from "@/hooks/useCursorPagination";
+import { explorerAccountUrl } from "@/config/explorer";
 import {
   canComparePaymentRetries,
   explorerTransactionUrl,
@@ -75,7 +102,46 @@ const transactionTableColumns: ColumnOption[] = [
 
 const requiredTransactionColumns = ["attempt", "status"];
 
+/**
+ * Restores the previous view when the page is reached again through an in-app
+ * link, before the workspace reads its filters and cursor from the URL.
+ */
 export function TransactionDashboard() {
+  const config = loadRuntimeConfig();
+  const networkContext = `${config.environment}:${config.defaultNetwork}`;
+  const searchParams = useSearchParams();
+  const router = useRouter();
+  const currentQuery = transactionViewQuery(new URLSearchParams(searchParams.toString()));
+  const [inAppReturn] = useState(() =>
+    peekInAppReturn(new URLSearchParams(searchParams.toString()), networkContext)
+  );
+  const restoredQuery = inAppReturn?.query ?? "";
+  const [ready, setReady] = useState(restoredQuery === "");
+
+  if (!ready && currentQuery === restoredQuery) {
+    setReady(true);
+  }
+
+  useEffect(() => {
+    if (restoredQuery !== "") {
+      router.replace(`/transactions?${restoredQuery}`, { scroll: false });
+    }
+  }, [restoredQuery, router]);
+
+  if (!ready) {
+    return <LoadingState label="Restoring transactions" />;
+  }
+
+  return <TransactionWorkspace inAppReturn={inAppReturn} networkContext={networkContext} />;
+}
+
+function TransactionWorkspace({
+  inAppReturn,
+  networkContext
+}: {
+  inAppReturn: TransactionViewState | undefined;
+  networkContext: string;
+}) {
   const mode = loadRuntimeConfig().environment;
   const demo = isDemoMode(mode);
   const searchParams = useSearchParams();
@@ -100,10 +166,32 @@ export function TransactionDashboard() {
       transactionTableColumns.map((c) => c.id)
     )
   );
+  const [exportColumns, setExportColumns] = useState<string[]>(() =>
+    RECEIPT_EXPORT_COLUMNS.map((column) => column.id)
+  );
+  const [exportTimezone, setExportTimezone] = useState<string>("UTC");
+  const [preferencesReady, setPreferencesReady] = useState(false);
+  const [copiedDigest, setCopiedDigest] = useState<"json" | "csv" | null>(null);
 
   const handleColumnsChange = (newVisibleColumns: string[]) => {
     setVisibleColumns(newVisibleColumns);
   };
+
+  useEffect(() => {
+    const timeout = window.setTimeout(() => {
+      const preferences = loadTransactionExportPreferences();
+      setExportColumns(preferences.columns);
+      setExportTimezone(preferences.timezone);
+      setPreferencesReady(true);
+    }, 0);
+
+    return () => window.clearTimeout(timeout);
+  }, []);
+
+  useEffect(() => {
+    if (!preferencesReady) return;
+    saveTransactionExportPreferences({ columns: exportColumns, timezone: exportTimezone });
+  }, [exportColumns, exportTimezone, preferencesReady]);
 
   // Get unfilterable activity for filter options
   const unfilteredActivity = useMemo(
@@ -137,18 +225,8 @@ export function TransactionDashboard() {
   const filterSignature = JSON.stringify(paginationFilters);
   const previousFilterSignatureRef = useRef(filterSignature);
 
-  // Pagination hook for cursor-based navigation
-  const {
-    rows: paginatedActivity,
-    isLoading,
-    error,
-    hasNextPage,
-    hasPreviousPage,
-    nextPage,
-    previousPage,
-    resetPagination
-  } = useCursorPagination({
-    queryFn: async (cursor) => {
+  const loadPage = useCallback(
+    async (cursor?: string) => {
       if (validFilters === undefined) {
         return { items: [], nextCursor: undefined, previousCursor: undefined };
       }
@@ -180,7 +258,30 @@ export function TransactionDashboard() {
         previousCursor
       };
     },
+    [mode, paginationFilters, validFilters]
+  );
+
+  // Pagination hook for cursor-based navigation
+  const {
+    rows: paginatedActivity,
+    isLoading,
+    error,
+    hasNextPage,
+    hasPreviousPage,
+    nextPage,
+    previousPage,
+    resetPagination
+  } = useCursorPagination({
+    queryFn: loadPage,
     getKey: (item) => item.attempt.id
+  });
+
+  // Declared before the effect that rewrites the URL, which drops the history marker it reads.
+  const rememberView = useTransactionViewRestoration({
+    filterSignature,
+    inAppReturn,
+    networkContext,
+    rowCount: paginatedActivity.length
   });
 
   // Reset pagination when filters change, after the new filter set is committed.
@@ -217,6 +318,61 @@ export function TransactionDashboard() {
     selectedSellers.length > 0 ||
     dateFrom !== "" ||
     dateTo !== "";
+
+  const transactionSummary = useMemo(() => {
+    const statusCounts = new Map<PaymentActivityStatus, number>();
+    for (const item of paginatedActivity) {
+      const itemStatus = paymentActivityStatus(item);
+      statusCounts.set(itemStatus, (statusCounts.get(itemStatus) ?? 0) + 1);
+    }
+
+    const statusParts = [...statusCounts.entries()]
+      .sort(([left], [right]) => left.localeCompare(right))
+      .map(([itemStatus, count]) => `${count} ${itemStatus}`);
+
+    const activeFilterParts: string[] = [];
+    if (network !== "all") activeFilterParts.push(`network ${network}`);
+    if (status !== "all") activeFilterParts.push(`status ${status}`);
+    if (selectedAssets.length > 0) activeFilterParts.push(`assets ${selectedAssets.join(", ")}`);
+    if (selectedSellers.length > 0) activeFilterParts.push(`${selectedSellers.length} seller(s)`);
+    if (dateFrom !== "") activeFilterParts.push(`from ${dateFrom}`);
+    if (dateTo !== "") activeFilterParts.push(`to ${dateTo}`);
+
+    const pageState =
+      hasPreviousPage || hasNextPage
+        ? `${hasPreviousPage ? "Previous page available" : "First page"}, ${
+            hasNextPage ? "next page available" : "last page"
+          }`
+        : "Only page";
+
+    const rowCount = paginatedActivity.length;
+    const resultPart =
+      rowCount === 0
+        ? "No transactions match the current filters."
+        : `${rowCount} transaction${rowCount === 1 ? "" : "s"} on this page. Statuses: ${
+            statusParts.length > 0 ? statusParts.join(", ") : "none"
+          }.`;
+
+    return {
+      filterPart:
+        activeFilterParts.length > 0
+          ? `Filtered by ${activeFilterParts.join("; ")}.`
+          : "No filters applied.",
+      pagePart: pageState,
+      resultPart
+    };
+  }, [
+    dateFrom,
+    dateTo,
+    hasNextPage,
+    hasPreviousPage,
+    network,
+    paginatedActivity,
+    selectedAssets,
+    selectedSellers,
+    status
+  ]);
+  const summaryText = `${transactionSummary.filterPart} ${transactionSummary.resultPart} ${transactionSummary.pagePart}.`;
 
   useEffect(() => {
     if (!filterValidation.success) {
@@ -256,38 +412,80 @@ export function TransactionDashboard() {
 
   const handleOpenTransaction = useCallback(
     (transactionId: string) => {
+      rememberView(transactionId, { leavingPage: false });
       const params = withTransactionSelection(
         new URLSearchParams(window.location.search),
         transactionId
       );
-      router.replace(`/transactions?${params.toString()}`, { scroll: false });
+      router.push(`/transactions?${params.toString()}`, { scroll: false });
     },
-    [router]
+    [rememberView, router]
   );
+
+  const exportPreview = useMemo(
+    () =>
+      buildTransactionExportPreview({
+        activities: paginatedActivity,
+        columns: exportColumns,
+        timezone: exportTimezone
+      }),
+    [exportColumns, exportTimezone, paginatedActivity]
+  );
+
+  const preparedExports = useMemo(() => {
+    const options = {
+      columns: exportColumns,
+      exportTimestamp: new Date().toISOString(),
+      timezone: exportTimezone
+    };
+    const json = exportToJSON(paginatedActivity, paginationFilters, "demo", options);
+    const csv = exportToCSV(paginatedActivity, paginationFilters, "demo", options);
+
+    return {
+      csv: { checksum: computeExportChecksum(csv), content: csv },
+      json: { checksum: computeExportChecksum(json), content: json }
+    };
+  }, [exportColumns, exportTimezone, paginatedActivity, paginationFilters]);
+
+  const handleExportColumnToggle = (columnId: string, checked: boolean) => {
+    setExportColumns((current) =>
+      resolveExportColumns(
+        checked ? [...current, columnId] : current.filter((id) => id !== columnId)
+      )
+    );
+  };
+
+  const handleCopyDigest = async (format: "json" | "csv") => {
+    try {
+      await navigator.clipboard.writeText(preparedExports[format].checksum.digest);
+      setCopiedDigest(format);
+      setTimeout(() => setCopiedDigest(null), 2000);
+    } catch {
+      // Clipboard access can be blocked by the browser; the digest stays visible to copy manually.
+    }
+  };
 
   const handleExportJSON = useCallback(() => {
     try {
       setIsExporting(true);
-      const json = exportToJSON(paginatedActivity, paginationFilters, "demo");
-      triggerExport("json", json);
+      triggerExport("json", preparedExports.json.content);
     } catch (error) {
       console.error("Export failed:", error);
     } finally {
       setIsExporting(false);
     }
-  }, [paginatedActivity, paginationFilters]);
+  }, [preparedExports]);
 
   const handleExportCSV = useCallback(() => {
     try {
       setIsExporting(true);
-      const csv = exportToCSV(paginatedActivity, paginationFilters, "demo");
-      triggerExport("csv", csv);
+      triggerExport("csv", preparedExports.csv.content);
     } catch (error) {
       console.error("Export failed:", error);
     } finally {
       setIsExporting(false);
     }
-  }, [paginatedActivity, paginationFilters]);
+  }, [preparedExports]);
 
   if (!demo) {
     return (
@@ -450,6 +648,137 @@ export function TransactionDashboard() {
           </CardBody>
         </Card>
 
+        <Card>
+          <CardHeader>
+            <h2 className="text-base font-semibold text-slate-950">Export preview</h2>
+            <p className="mt-1 text-sm text-slate-600">
+              Choose columns and a timezone before download. Display preferences are stored locally
+              and never include sensitive fields.
+            </p>
+          </CardHeader>
+          <CardBody className="space-y-4">
+            <div className="grid gap-4 lg:grid-cols-2">
+              <fieldset className="space-y-2">
+                <legend className="text-sm font-medium text-slate-700">Export columns</legend>
+                <div className="grid gap-2 sm:grid-cols-2">
+                  {RECEIPT_EXPORT_COLUMNS.map((column) => (
+                    <label className="inline-flex items-center gap-2 text-sm" key={column.id}>
+                      <input
+                        checked={exportColumns.includes(column.id)}
+                        disabled={column.required}
+                        onChange={(event) =>
+                          handleExportColumnToggle(column.id, event.target.checked)
+                        }
+                        type="checkbox"
+                      />
+                      {column.label}
+                      {column.required ? " (required)" : ""}
+                    </label>
+                  ))}
+                </div>
+              </fieldset>
+
+              <div className="space-y-3">
+                <label className="block space-y-1 text-sm">
+                  <span className="font-medium text-slate-700">Export timezone</span>
+                  <select
+                    aria-label="Export timezone"
+                    className="min-h-10 w-full rounded-md border border-slate-300 bg-white px-3 text-slate-950"
+                    onChange={(event) => setExportTimezone(event.target.value)}
+                    value={exportTimezone}
+                  >
+                    {EXPORT_TIMEZONES.map((timezone) => (
+                      <option key={timezone} value={timezone}>
+                        {timezone}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <p className="text-sm text-slate-600">
+                  Timestamp example ({exportPreview.timestampField}):{" "}
+                  <span className="font-mono text-slate-900">{exportPreview.timestampExample}</span>
+                </p>
+                <p className="text-sm text-slate-600">
+                  Rows in this export: {exportPreview.rowCount}
+                </p>
+                <p className="text-xs leading-5 text-slate-600">{exportPreview.redactionSummary}</p>
+              </div>
+            </div>
+
+            <div>
+              <h3 className="text-sm font-medium text-slate-700">Column order</h3>
+              <p className="mt-1 text-sm text-slate-700">
+                {exportPreview.columns.map((column) => column.label).join(" → ")}
+              </p>
+            </div>
+
+            <fieldset className="space-y-2">
+              <legend className="text-sm font-medium text-slate-700">
+                Sensitive fields (never exported)
+              </legend>
+              <div className="flex flex-wrap gap-3">
+                {SENSITIVE_EXPORT_FIELDS.map((field) => (
+                  <label
+                    className="inline-flex items-center gap-2 text-sm text-slate-500"
+                    key={field.id}
+                  >
+                    <input
+                      aria-label={`${field.label} (sensitive, cannot be exported)`}
+                      checked={false}
+                      disabled
+                      readOnly
+                      type="checkbox"
+                    />
+                    {field.label}
+                  </label>
+                ))}
+              </div>
+            </fieldset>
+
+            <section
+              aria-labelledby="export-checksum-heading"
+              className="space-y-2 rounded-md border border-slate-200 bg-slate-50 p-3"
+            >
+              <h3 className="text-sm font-semibold text-slate-900" id="export-checksum-heading">
+                Integrity checksum
+              </h3>
+              <p className="text-xs leading-5 text-slate-600">
+                Algorithm: SHA-256. Each digest covers the exact downloaded bytes for its format.
+                Verify the file locally after download; the bundle is never uploaded.
+              </p>
+              <ul className="space-y-2">
+                {(["json", "csv"] as const).map((format) => (
+                  <li className="flex flex-wrap items-center gap-2 text-sm" key={format}>
+                    <span className="w-12 font-medium uppercase text-slate-700">{format}</span>
+                    <code className="break-all rounded bg-white px-2 py-1 text-xs text-slate-900">
+                      {preparedExports[format].checksum.digest}
+                    </code>
+                    <Button
+                      aria-label={`Copy ${format.toUpperCase()} checksum`}
+                      className="min-h-8 px-2 text-xs"
+                      onClick={() => void handleCopyDigest(format)}
+                      type="button"
+                      variant="secondary"
+                    >
+                      {copiedDigest === format ? (
+                        <Check aria-hidden="true" className="h-3.5 w-3.5" />
+                      ) : (
+                        <Copy aria-hidden="true" className="h-3.5 w-3.5" />
+                      )}
+                      {copiedDigest === format ? "Copied" : "Copy"}
+                    </Button>
+                  </li>
+                ))}
+              </ul>
+              <p className="text-xs leading-5 text-slate-600">
+                Local verification: run <code>sha256sum settlement-evidence-*.json</code> (or{" "}
+                <code>certutil -hashfile &lt;file&gt; SHA256</code> on Windows) and compare it with
+                the digest above.
+              </p>
+            </section>
+          </CardBody>
+        </Card>
+
         <SavedViews filters={filterInput} onApply={handleApplyView} />
 
         <DiagnosticBundlePanel filters={paginationFilters} />
@@ -467,6 +796,8 @@ export function TransactionDashboard() {
             </CardBody>
           </Card>
         ) : null}
+
+        <ScreenReaderSummary id="transaction-table-summary">{summaryText}</ScreenReaderSummary>
 
         {paginatedActivity.length === 0 && !isLoading ? (
           <EmptyState
@@ -512,7 +843,7 @@ export function TransactionDashboard() {
                   </div>
                 </div>
               </CardHeader>
-              <CardBody className="relative overflow-x-auto">
+              <CardBody className="relative">
                 {isLoading && (
                   <div className="absolute inset-0 flex items-center justify-center rounded-md bg-white/50 backdrop-blur-sm z-10">
                     <div className="flex items-center gap-2 text-slate-600">
@@ -610,12 +941,14 @@ function TransactionRow({
   activity,
   compareWith,
   onCompare,
+  onLeave,
   onOpenTransaction,
   visibleColumns
 }: {
   activity: PaymentActivity;
   compareWith?: PaymentActivity;
   onCompare: (other: PaymentActivity) => void;
+  onLeave: (transactionId: string) => void;
   onOpenTransaction: (transactionId: string) => void;
   visibleColumns: string[];
 }) {
@@ -674,6 +1007,7 @@ function TransactionRow({
             <Link
               className="font-medium text-teal-700 hover:text-teal-900"
               href={`/resources/${activity.resource.id}`}
+              onNavigate={() => onLeave(activity.attempt.id)}
             >
               {activity.resource.name}
             </Link>
@@ -684,8 +1018,8 @@ function TransactionRow({
         </td>
       )}
       {visibleColumns.includes("status") && (
-        <td className="px-3 py-3">
-          <Badge tone={transactionTone(status)}>{status}</Badge>
+        <td className="px-3 py-3" headers="transaction-head-status">
+          <StatusBadge status={status} subject="Status" />
         </td>
       )}
       {visibleColumns.includes("amount") && (
@@ -710,7 +1044,11 @@ function TransactionRow({
         <td className="px-3 py-3">
           {activity.attempt.failureCode ? (
             <div className="max-w-xs">
-              <Badge tone="danger">{activity.attempt.failureCode}</Badge>
+              <StatusBadge
+                label={activity.attempt.failureCode}
+                status="failed"
+                subject="Failure code"
+              />
               <p className="mt-1 text-xs leading-5 text-slate-600">
                 {activity.attempt.failureReason}
               </p>
@@ -732,6 +1070,19 @@ function TransactionRow({
                 {activity.receipt.id}
               </Link>
             ) : null}
+            {explorerAccountUrl(activity.attempt.network, activity.attempt.payTo) ? (
+              <a
+                className="inline-flex min-h-9 items-center gap-2 rounded-md border border-slate-300 bg-white px-2 text-slate-700 hover:bg-slate-50"
+                href={
+                  explorerAccountUrl(activity.attempt.network, activity.attempt.payTo) ?? undefined
+                }
+                rel="noreferrer"
+                target="_blank"
+              >
+                <ExternalLink aria-hidden="true" className="h-4 w-4" />
+                {shortHash(activity.attempt.payTo)}
+              </a>
+            ) : null}
             {transactionHash ? (
               isSyntheticTransactionId(transactionHash) ? (
                 <div className="inline-flex min-h-9 items-center gap-2 rounded-md border border-amber-300 bg-amber-50 px-2 text-amber-700">
@@ -741,7 +1092,9 @@ function TransactionRow({
               ) : isValidTransactionHash(transactionHash) ? (
                 <a
                   className="inline-flex min-h-9 items-center gap-2 rounded-md border border-slate-300 bg-white px-2 text-slate-700 hover:bg-slate-50"
-                  href={explorerTransactionUrl(activity.attempt.network, transactionHash) || ""}
+                  href={
+                    explorerTransactionUrl(activity.attempt.network, transactionHash) ?? undefined
+                  }
                   rel="noreferrer"
                   target="_blank"
                 >
@@ -762,20 +1115,4 @@ function TransactionRow({
       )}
     </tr>
   );
-}
-
-function transactionTone(status: PaymentActivityStatus) {
-  if (status === "settled") {
-    return "success";
-  }
-
-  if (status === "failed") {
-    return "danger";
-  }
-
-  if (status === "verified" || status === "pending") {
-    return "warning";
-  }
-
-  return "neutral";
 }

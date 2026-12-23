@@ -176,7 +176,7 @@ export function ExploreSearch({ initialState }: ExploreSearchProps) {
       <Card>
         <CardBody>
           <form className="space-y-4" onSubmit={submitSearch}>
-            <div className="grid gap-3 lg:grid-cols-[1fr_220px_auto]">
+            <div className="grid grid-cols-1 gap-3 lg:grid-cols-[1fr_220px_auto]">
               <label className="flex min-h-11 items-center gap-3 rounded-md border border-slate-300 bg-white px-3 focus-within:border-teal-700 focus-within:ring-2 focus-within:ring-teal-100">
                 <Search aria-hidden="true" className="h-5 w-5 text-slate-400" />
                 <span className="sr-only">Search resources</span>
@@ -209,7 +209,7 @@ export function ExploreSearch({ initialState }: ExploreSearchProps) {
               <Button type="submit">Search</Button>
             </div>
 
-            <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-6">
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-6">
               <select
                 aria-label="Network"
                 className="min-h-10 rounded-md border border-slate-300 bg-white px-3 text-sm"

@@ -4,7 +4,9 @@ import { Clipboard, ClipboardCheck } from "lucide-react";
 import type { ReactNode } from "react";
 import { useState } from "react";
 
+import { DirectionalControlNotice } from "@/components/ui/bidi-text";
 import { Button } from "@/components/ui/button";
+import { revealDirectionalControls } from "@/lib/bidi";
 import { assertNoSecretMaterial } from "@/services/x402/challenge";
 
 export type DetailFieldDef = {
@@ -63,7 +65,10 @@ export function DetailField({
   return (
     <div className="min-w-0">
       <dt className="text-slate-500">{field.label}</dt>
-      <dd className="mt-1 break-all font-medium text-slate-900">{children ?? field.value}</dd>
+      <dd className="mt-1 break-all font-medium text-slate-900" dir="auto">
+        {children ?? revealDirectionalControls(field.value)}
+      </dd>
+      <DirectionalControlNotice label={field.label} value={field.value} />
       <Button
         className="mt-2 h-8 w-full px-2 text-xs sm:w-auto"
         onClick={onClick}

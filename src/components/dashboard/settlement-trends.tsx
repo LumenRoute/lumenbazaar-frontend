@@ -86,6 +86,19 @@ function UnavailableTrends({ onRetry }: { onRetry: () => void }) {
   );
 }
 
+function ChartLegend({ label, series }: { label: string; series: "negative" | "positive" }) {
+  return (
+    <p className="mb-2 flex items-center gap-2 text-xs text-slate-700">
+      <span
+        aria-hidden="true"
+        className={`h-3 w-6 shrink-0 rounded-sm ${series === "negative" ? "bg-red-700" : "bg-teal-700"}`}
+        data-viz-bar={series}
+      />
+      Bar length: {label}
+    </p>
+  );
+}
+
 function LatencyChart({ data }: { data: SettlementTrendsData }) {
   const values = data.points
     .map((point) => point.p95LatencyMs)
@@ -106,6 +119,7 @@ function LatencyChart({ data }: { data: SettlementTrendsData }) {
           <figcaption className="sr-only" id="settlement-latency-figure">
             Settlement p95 latency by window with an accessible data table below.
           </figcaption>
+          <ChartLegend label="p95 latency in milliseconds" series="positive" />
           <div className="space-y-2">
             {data.points.map((point) => {
               const value = point.p95LatencyMs;
@@ -117,12 +131,13 @@ function LatencyChart({ data }: { data: SettlementTrendsData }) {
                   </span>
                   <div className="h-3 flex-1 rounded-sm bg-slate-100">
                     {value === null ? (
-                      <span className="block px-1 text-[10px] leading-3 text-slate-500">
+                      <span className="block px-1 text-[10px] leading-3 text-slate-700">
                         Unavailable
                       </span>
                     ) : (
                       <div
                         className="h-full rounded-sm bg-teal-700"
+                        data-viz-bar="positive"
                         style={{ width: `${Math.max(4, (value / max) * 100)}%` }}
                       />
                     )}
@@ -161,6 +176,7 @@ function FailureChart({ data }: { data: SettlementTrendsData }) {
           <figcaption className="sr-only" id="settlement-failure-figure">
             Failed settlements by window with an accessible data table below.
           </figcaption>
+          <ChartLegend label="Failed settlements" series="negative" />
           <div className="space-y-2">
             {data.points.map((point) => {
               const value = point.failedCount;
@@ -172,12 +188,13 @@ function FailureChart({ data }: { data: SettlementTrendsData }) {
                   </span>
                   <div className="h-3 flex-1 rounded-sm bg-slate-100">
                     {value === null ? (
-                      <span className="block px-1 text-[10px] leading-3 text-slate-500">
+                      <span className="block px-1 text-[10px] leading-3 text-slate-700">
                         Unavailable
                       </span>
                     ) : (
                       <div
                         className="h-full rounded-sm bg-red-700"
+                        data-viz-bar="negative"
                         style={{ width: `${value === 0 ? 0 : Math.max(4, (value / max) * 100)}%` }}
                       />
                     )}

@@ -236,35 +236,53 @@ function DemoPaymentPlayground() {
     setSelectedResourceId(availableResources[0]?.id ?? "");
   }
 
-  async function runPreflightCheck(publicKey: string) {
+  
     setBusy("preflight");
     setPreflightError(null);
     setError(null);
 
-    try {
-      const result = await checkPaymentPreflight({
-        assetCode: resource.assetCode,
-        assetIssuer: resource.assetIssuer,
-        fetchImpl: fetch,
-        network: resource.network,
-        publicKey,
-        requiredAmount: buildPlaygroundPaymentRequest(resource).paymentRequirements.amount
-      });
+async function runPreflightCheck(publicKey: string) {
+  const trimmedPublicKey = publicKey.trim();
 
-      if (!result.success) {
-        setPreflightError(result.error);
-        setAnnouncement(`Preflight check failed: ${result.error.code}.`);
-        preflightErrorRef.current?.focus();
-      } else {
-        setPreflightError(null);
-        setAnnouncement("Preflight check passed.");
-      }
-    } catch (caught) {
-      setError(normalizePlaygroundError(caught));
-    } finally {
-      setBusy(null);
-    }
+  setPreflightError(null);
+  setError(null);
+
+  if (!trimmedPublicKey) {
+    setError({
+      code: "INVALID_INPUT",
+      message: "Please enter a Stellar public key."
+    });
+    setAnnouncement("Please enter a Stellar public key.");
+    return;
   }
+
+  setBusy("preflight");
+
+  try {
+    const result = await checkPaymentPreflight({
+      assetCode: resource.assetCode,
+      assetIssuer: resource.assetIssuer,
+      fetchImpl: fetch,
+      network: resource.network,
+      publicKey: trimmedPublicKey,
+      requiredAmount: buildPlaygroundPaymentRequest(resource).paymentRequirements.amount
+    });
+
+    if (!result.success) {
+      setPreflightError(result.error);
+      setAnnouncement(`Preflight check failed: ${result.error.code}.`);
+      preflightErrorRef.current?.focus();
+    } else {
+      setPreflightError(null);
+      setAnnouncement("Preflight check passed.");
+    }
+  } catch (caught) {
+    setError(normalizePlaygroundError(caught));
+  } finally {
+    setBusy(null);
+  }
+}
+
 
   function runSimulatedVerify() {
     const request = paymentRequest ?? prepare(resource, authMode);
@@ -468,7 +486,7 @@ function DemoPaymentPlayground() {
         {announcement}
       </div>
 
-      <div className="grid gap-5 xl:grid-cols-[minmax(0,1fr)_420px]">
+      <div className="grid grid-cols-1 gap-5 xl:grid-cols-[minmax(0,1fr)_420px]">
         <div className="space-y-5">
           <Card>
             <CardHeader>

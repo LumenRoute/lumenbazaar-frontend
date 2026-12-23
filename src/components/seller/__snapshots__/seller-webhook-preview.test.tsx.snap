@@ -1,0 +1,594 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`seller webhook payload previews > snapshots the preview for payment.failed 1`] = `
+<div>
+  <section
+    class="rounded-lg border border-slate-200 bg-white shadow-sm"
+  >
+    <div
+      class="border-b border-slate-200 px-5 py-4 flex flex-row items-center justify-between gap-3"
+    >
+      <div
+        class="space-y-1"
+      >
+        <h2
+          class="text-lg font-semibold text-slate-950"
+        >
+          Webhook payload previews
+        </h2>
+        <p
+          class="text-sm text-slate-600"
+        >
+          Sanitized examples from published event schemas. Secret and sensitive payment fields are masked.
+        </p>
+      </div>
+      <svg
+        aria-hidden="true"
+        class="lucide lucide-code-xml h-5 w-5 shrink-0 text-teal-700"
+        fill="none"
+        height="24"
+        stroke="currentColor"
+        stroke-linecap="round"
+        stroke-linejoin="round"
+        stroke-width="2"
+        viewBox="0 0 24 24"
+        width="24"
+        xmlns="http://www.w3.org/2000/svg"
+      >
+        <path
+          d="m18 16 4-4-4-4"
+        />
+        <path
+          d="m6 8-4 4 4 4"
+        />
+        <path
+          d="m14.5 4-5 16"
+        />
+      </svg>
+    </div>
+    <div
+      class="px-5 py-4 space-y-4"
+    >
+      <div
+        class="grid gap-3 sm:grid-cols-2"
+      >
+        <label
+          class="space-y-1 text-sm"
+        >
+          <span
+            class="font-medium text-slate-700"
+          >
+            Event type
+          </span>
+          <select
+            class="min-h-10 w-full rounded-md border border-slate-300 bg-white px-3 text-slate-950"
+          >
+            <option
+              value="payment.settled"
+            >
+              payment.settled
+            </option>
+            <option
+              value="payment.failed"
+            >
+              payment.failed
+            </option>
+            <option
+              value="resource.published"
+            >
+              resource.published
+            </option>
+            <option
+              value="webhook.delivery.failed"
+            >
+              webhook.delivery.failed
+            </option>
+          </select>
+        </label>
+        <label
+          class="space-y-1 text-sm"
+        >
+          <span
+            class="font-medium text-slate-700"
+          >
+            Schema version
+          </span>
+          <select
+            class="min-h-10 w-full rounded-md border border-slate-300 bg-white px-3 text-slate-950"
+          >
+            <option
+              value="1.0"
+            >
+              1.0
+            </option>
+          </select>
+        </label>
+      </div>
+      <div
+        class="space-y-2"
+        data-testid="webhook-payload-preview"
+      >
+        <p
+          class="text-xs text-slate-500"
+        >
+          Showing 
+          payment.failed
+           schema version 
+          1.0
+        </p>
+        <pre
+          class="overflow-auto rounded-md bg-slate-950 p-3 text-xs text-green-400"
+        >
+          {
+  "apiVersion": "2026-01-01",
+  "createdAt": "2026-12-19T10:00:00.000Z",
+  "data": {
+    "amount": "0.0500000",
+    "assetCode": "USDC",
+    "failureCode": "INSUFFICIENT_FUNDS",
+    "network": "stellar:testnet",
+    "paymentAttemptId": "pay_synthetic_0002",
+    "resourceId": "res_weather_lagos"
+  },
+  "eventId": "evt_synthetic_0002",
+  "eventType": "payment.failed",
+  "signature": "[REDACTED]",
+  "dataSchemaVersion": "1.0"
+}
+        </pre>
+      </div>
+    </div>
+  </section>
+</div>
+`;
+
+exports[`seller webhook payload previews > snapshots the preview for payment.settled 1`] = `
+<div>
+  <section
+    class="rounded-lg border border-slate-200 bg-white shadow-sm"
+  >
+    <div
+      class="border-b border-slate-200 px-5 py-4 flex flex-row items-center justify-between gap-3"
+    >
+      <div
+        class="space-y-1"
+      >
+        <h2
+          class="text-lg font-semibold text-slate-950"
+        >
+          Webhook payload previews
+        </h2>
+        <p
+          class="text-sm text-slate-600"
+        >
+          Sanitized examples from published event schemas. Secret and sensitive payment fields are masked.
+        </p>
+      </div>
+      <svg
+        aria-hidden="true"
+        class="lucide lucide-code-xml h-5 w-5 shrink-0 text-teal-700"
+        fill="none"
+        height="24"
+        stroke="currentColor"
+        stroke-linecap="round"
+        stroke-linejoin="round"
+        stroke-width="2"
+        viewBox="0 0 24 24"
+        width="24"
+        xmlns="http://www.w3.org/2000/svg"
+      >
+        <path
+          d="m18 16 4-4-4-4"
+        />
+        <path
+          d="m6 8-4 4 4 4"
+        />
+        <path
+          d="m14.5 4-5 16"
+        />
+      </svg>
+    </div>
+    <div
+      class="px-5 py-4 space-y-4"
+    >
+      <div
+        class="grid gap-3 sm:grid-cols-2"
+      >
+        <label
+          class="space-y-1 text-sm"
+        >
+          <span
+            class="font-medium text-slate-700"
+          >
+            Event type
+          </span>
+          <select
+            class="min-h-10 w-full rounded-md border border-slate-300 bg-white px-3 text-slate-950"
+          >
+            <option
+              value="payment.settled"
+            >
+              payment.settled
+            </option>
+            <option
+              value="payment.failed"
+            >
+              payment.failed
+            </option>
+            <option
+              value="resource.published"
+            >
+              resource.published
+            </option>
+            <option
+              value="webhook.delivery.failed"
+            >
+              webhook.delivery.failed
+            </option>
+          </select>
+        </label>
+        <label
+          class="space-y-1 text-sm"
+        >
+          <span
+            class="font-medium text-slate-700"
+          >
+            Schema version
+          </span>
+          <select
+            class="min-h-10 w-full rounded-md border border-slate-300 bg-white px-3 text-slate-950"
+          >
+            <option
+              value="1.0"
+            >
+              1.0
+            </option>
+            <option
+              value="2.0"
+            >
+              2.0
+            </option>
+          </select>
+        </label>
+      </div>
+      <div
+        class="space-y-2"
+        data-testid="webhook-payload-preview"
+      >
+        <p
+          class="text-xs text-slate-500"
+        >
+          Showing 
+          payment.settled
+           schema version 
+          1.0
+        </p>
+        <pre
+          class="overflow-auto rounded-md bg-slate-950 p-3 text-xs text-green-400"
+        >
+          {
+  "apiVersion": "2026-01-01",
+  "createdAt": "2026-12-19T10:00:00.000Z",
+  "data": {
+    "amount": "0.0500000",
+    "assetCode": "USDC",
+    "network": "stellar:testnet",
+    "paymentAttemptId": "pay_synthetic_0001",
+    "resourceId": "res_weather_lagos",
+    "settlementId": "set_synthetic_0001",
+    "transactionHash": "8b54ad6f02d48fef51d92f2db1a4d4d069e9449ce9a4f27b9a6c6e6d88f9d631"
+  },
+  "eventId": "evt_synthetic_0001",
+  "eventType": "payment.settled",
+  "signature": "[REDACTED]",
+  "dataSchemaVersion": "1.0"
+}
+        </pre>
+      </div>
+    </div>
+  </section>
+</div>
+`;
+
+exports[`seller webhook payload previews > snapshots the preview for resource.published 1`] = `
+<div>
+  <section
+    class="rounded-lg border border-slate-200 bg-white shadow-sm"
+  >
+    <div
+      class="border-b border-slate-200 px-5 py-4 flex flex-row items-center justify-between gap-3"
+    >
+      <div
+        class="space-y-1"
+      >
+        <h2
+          class="text-lg font-semibold text-slate-950"
+        >
+          Webhook payload previews
+        </h2>
+        <p
+          class="text-sm text-slate-600"
+        >
+          Sanitized examples from published event schemas. Secret and sensitive payment fields are masked.
+        </p>
+      </div>
+      <svg
+        aria-hidden="true"
+        class="lucide lucide-code-xml h-5 w-5 shrink-0 text-teal-700"
+        fill="none"
+        height="24"
+        stroke="currentColor"
+        stroke-linecap="round"
+        stroke-linejoin="round"
+        stroke-width="2"
+        viewBox="0 0 24 24"
+        width="24"
+        xmlns="http://www.w3.org/2000/svg"
+      >
+        <path
+          d="m18 16 4-4-4-4"
+        />
+        <path
+          d="m6 8-4 4 4 4"
+        />
+        <path
+          d="m14.5 4-5 16"
+        />
+      </svg>
+    </div>
+    <div
+      class="px-5 py-4 space-y-4"
+    >
+      <div
+        class="grid gap-3 sm:grid-cols-2"
+      >
+        <label
+          class="space-y-1 text-sm"
+        >
+          <span
+            class="font-medium text-slate-700"
+          >
+            Event type
+          </span>
+          <select
+            class="min-h-10 w-full rounded-md border border-slate-300 bg-white px-3 text-slate-950"
+          >
+            <option
+              value="payment.settled"
+            >
+              payment.settled
+            </option>
+            <option
+              value="payment.failed"
+            >
+              payment.failed
+            </option>
+            <option
+              value="resource.published"
+            >
+              resource.published
+            </option>
+            <option
+              value="webhook.delivery.failed"
+            >
+              webhook.delivery.failed
+            </option>
+          </select>
+        </label>
+        <label
+          class="space-y-1 text-sm"
+        >
+          <span
+            class="font-medium text-slate-700"
+          >
+            Schema version
+          </span>
+          <select
+            class="min-h-10 w-full rounded-md border border-slate-300 bg-white px-3 text-slate-950"
+          >
+            <option
+              value="1.0"
+            >
+              1.0
+            </option>
+          </select>
+        </label>
+      </div>
+      <div
+        class="space-y-2"
+        data-testid="webhook-payload-preview"
+      >
+        <p
+          class="text-xs text-slate-500"
+        >
+          Showing 
+          resource.published
+           schema version 
+          1.0
+        </p>
+        <pre
+          class="overflow-auto rounded-md bg-slate-950 p-3 text-xs text-green-400"
+        >
+          {
+  "apiVersion": "2026-01-01",
+  "createdAt": "2026-12-19T10:00:00.000Z",
+  "data": {
+    "resource": {
+      "id": "res_weather_lagos",
+      "inputSchema": {
+        "properties": {
+          "city": {
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "name": "Lagos Weather API",
+      "network": "stellar:testnet",
+      "outputSchema": {
+        "properties": {
+          "temperatureC": {
+            "type": "number"
+          }
+        },
+        "type": "object"
+      },
+      "routeTemplate": "/weather/{city}",
+      "sellerId": "seller_atlas_weather",
+      "type": "http",
+      "url": "https://example.test/weather"
+    }
+  },
+  "eventId": "evt_synthetic_0003",
+  "eventType": "resource.published",
+  "signature": "[REDACTED]",
+  "dataSchemaVersion": "1.0"
+}
+        </pre>
+      </div>
+    </div>
+  </section>
+</div>
+`;
+
+exports[`seller webhook payload previews > snapshots the preview for webhook.delivery.failed 1`] = `
+<div>
+  <section
+    class="rounded-lg border border-slate-200 bg-white shadow-sm"
+  >
+    <div
+      class="border-b border-slate-200 px-5 py-4 flex flex-row items-center justify-between gap-3"
+    >
+      <div
+        class="space-y-1"
+      >
+        <h2
+          class="text-lg font-semibold text-slate-950"
+        >
+          Webhook payload previews
+        </h2>
+        <p
+          class="text-sm text-slate-600"
+        >
+          Sanitized examples from published event schemas. Secret and sensitive payment fields are masked.
+        </p>
+      </div>
+      <svg
+        aria-hidden="true"
+        class="lucide lucide-code-xml h-5 w-5 shrink-0 text-teal-700"
+        fill="none"
+        height="24"
+        stroke="currentColor"
+        stroke-linecap="round"
+        stroke-linejoin="round"
+        stroke-width="2"
+        viewBox="0 0 24 24"
+        width="24"
+        xmlns="http://www.w3.org/2000/svg"
+      >
+        <path
+          d="m18 16 4-4-4-4"
+        />
+        <path
+          d="m6 8-4 4 4 4"
+        />
+        <path
+          d="m14.5 4-5 16"
+        />
+      </svg>
+    </div>
+    <div
+      class="px-5 py-4 space-y-4"
+    >
+      <div
+        class="grid gap-3 sm:grid-cols-2"
+      >
+        <label
+          class="space-y-1 text-sm"
+        >
+          <span
+            class="font-medium text-slate-700"
+          >
+            Event type
+          </span>
+          <select
+            class="min-h-10 w-full rounded-md border border-slate-300 bg-white px-3 text-slate-950"
+          >
+            <option
+              value="payment.settled"
+            >
+              payment.settled
+            </option>
+            <option
+              value="payment.failed"
+            >
+              payment.failed
+            </option>
+            <option
+              value="resource.published"
+            >
+              resource.published
+            </option>
+            <option
+              value="webhook.delivery.failed"
+            >
+              webhook.delivery.failed
+            </option>
+          </select>
+        </label>
+        <label
+          class="space-y-1 text-sm"
+        >
+          <span
+            class="font-medium text-slate-700"
+          >
+            Schema version
+          </span>
+          <select
+            class="min-h-10 w-full rounded-md border border-slate-300 bg-white px-3 text-slate-950"
+          >
+            <option
+              value="1.0"
+            >
+              1.0
+            </option>
+          </select>
+        </label>
+      </div>
+      <div
+        class="space-y-2"
+        data-testid="webhook-payload-preview"
+      >
+        <p
+          class="text-xs text-slate-500"
+        >
+          Showing 
+          webhook.delivery.failed
+           schema version 
+          1.0
+        </p>
+        <pre
+          class="overflow-auto rounded-md bg-slate-950 p-3 text-xs text-green-400"
+        >
+          {
+  "apiVersion": "2026-01-01",
+  "createdAt": "2026-12-19T10:00:00.000Z",
+  "data": {
+    "deliveryId": "del_synthetic_0001",
+    "endpointId": "endpoint_synthetic_main",
+    "endpointSecret": "[REDACTED]",
+    "eventType": "payment.settled",
+    "responseClass": "5xx",
+    "retryCount": 3
+  },
+  "eventId": "evt_synthetic_0004",
+  "eventType": "webhook.delivery.failed",
+  "signature": "[REDACTED]",
+  "dataSchemaVersion": "1.0"
+}
+        </pre>
+      </div>
+    </div>
+  </section>
+</div>
+`;

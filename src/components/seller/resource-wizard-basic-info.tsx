@@ -14,15 +14,18 @@ type ResourceWizardBasicInfoProps = {
   onUpdate: (updates: Partial<ResourceDraft>) => void;
   onNext: () => void;
   isLoading?: boolean;
+  onErrorSummaryFocus?: (stepKey: string) => void;
 };
 
 export function ResourceWizardBasicInfo({
   draft,
   onUpdate,
   onNext,
-  isLoading = false
+  isLoading = false,
+  onErrorSummaryFocus
 }: ResourceWizardBasicInfoProps) {
   const [errors, setErrors] = useState<Record<string, string>>({});
+  const [hasSubmitted, setHasSubmitted] = useState(false);
 
   function validateForm(): boolean {
     const newErrors: Record<string, string> = {};
@@ -59,6 +62,7 @@ export function ResourceWizardBasicInfo({
   }
 
   function handleNext() {
+    setHasSubmitted(true);
     if (validateForm()) {
       onNext();
     }
@@ -75,6 +79,44 @@ export function ResourceWizardBasicInfo({
         </div>
       </CardHeader>
       <CardBody className="space-y-6">
+        {hasSubmitted && Object.keys(errors).length > 0 ? (
+          <div
+            role="region"
+            aria-labelledby="basic-info-error-summary-title"
+            tabIndex={-1}
+            className="mb-6 rounded-lg border border-red-200 bg-red-50 p-4"
+            ref={(node) => {
+              if (node && onErrorSummaryFocus) {
+                node.focus();
+              }
+            }}
+          >
+            <div className="flex items-center gap-2">
+              <AlertCircle className="h-5 w-5 text-red-600" aria-hidden="true" />
+              <h3 id="basic-info-error-summary-title" className="text-sm font-semibold text-red-900">
+                Please fix the following validation errors before continuing:
+              </h3>
+            </div>
+            <ul className="mt-2 list-disc pl-5 space-y-1 text-sm text-red-700">
+              {Object.entries(errors).map(([field, message]) => (
+                <li key={field}>
+                  <button
+                    type="button"
+                    className="underline hover:text-red-900 focus:outline-none focus:ring-2 focus:ring-red-600 rounded"
+                    onClick={() => {
+                      const el = document.getElementById(`basic-info-${field}`);
+                      if (el) {
+                        el.focus();
+                      }
+                    }}
+                  >
+                    {message}
+                  </button>
+                </li>
+              ))}
+            </ul>
+          </div>
+        ) : null}
         <div className="space-y-4">
           <label className="space-y-1">
             <span className="block text-sm font-medium text-slate-700">
@@ -102,7 +144,13 @@ export function ResourceWizardBasicInfo({
               Resource name <span className="text-red-600">*</span>
             </span>
             <input
+              id="basic-info-name"
               type="text"
+              autoComplete="off"
+              name="resourceName"
+              spellCheck={false}
+              data-1p-ignore="true"
+              data-lpignore="true"
               placeholder="e.g., Paid Weather API"
               maxLength={120}
               value={draft.name}
@@ -122,6 +170,7 @@ export function ResourceWizardBasicInfo({
               Description <span className="text-red-600">*</span>
             </span>
             <textarea
+              id="basic-info-description"
               placeholder="Describe what this resource does and what data it provides"
               maxLength={1000}
               value={draft.description}
@@ -143,7 +192,13 @@ export function ResourceWizardBasicInfo({
               Endpoint URL <span className="text-red-600">*</span>
             </span>
             <input
+              id="basic-info-url"
               type="url"
+              autoComplete="off"
+              name="endpointUrl"
+              spellCheck={false}
+              data-1p-ignore="true"
+              data-lpignore="true"
               placeholder="https://example.com"
               value={draft.url}
               onChange={(e) => onUpdate({ url: e.target.value })}
@@ -162,8 +217,15 @@ export function ResourceWizardBasicInfo({
             </span>
             {draft.type === "http" ? (
               <>
+                <span className="block text-xs font-medium text-slate-500 mb-1">HTTP Endpoint Route Template</span>
                 <input
+                  id="basic-info-routeTemplate"
                   type="text"
+                  autoComplete="off"
+                  name="routeTemplate"
+                  spellCheck={false}
+                  data-1p-ignore="true"
+                  data-lpignore="true"
                   placeholder="/weather/{city}"
                   value={draft.routeTemplate}
                   onChange={(e) => onUpdate({ routeTemplate: e.target.value })}
@@ -179,8 +241,15 @@ export function ResourceWizardBasicInfo({
               </>
             ) : (
               <>
+                <span className="block text-xs font-medium text-slate-500 mb-1">MCP Tool Route Template</span>
                 <input
+                  id="basic-info-routeTemplate"
                   type="text"
+                  autoComplete="off"
+                  name="routeTemplate"
+                  spellCheck={false}
+                  data-1p-ignore="true"
+                  data-lpignore="true"
                   placeholder="mcp://server-name/tool-name"
                   value={draft.routeTemplate}
                   onChange={(e) => onUpdate({ routeTemplate: e.target.value })}
