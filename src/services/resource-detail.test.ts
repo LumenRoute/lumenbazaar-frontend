@@ -104,6 +104,29 @@ describe("resource detail loader", () => {
       });
     });
 
+    it("reports over-budget responses as INVALID_RESPONSE with the bounded message", async () => {
+      const tooLarge: ApiClientError = {
+        name: "ApiClientError",
+        code: "RESPONSE_TOO_LARGE",
+        message: "The getResource response exceeded the 512 KiB size limit.",
+        status: 200,
+        details: { limitBytes: 524288, operation: "getResource" },
+        requestId: "req-big"
+      } as ApiClientError;
+
+      await expect(
+        loadResourceDetail(
+          "resource_api",
+          { getResource: async () => Promise.reject(tooLarge) },
+          "testnet"
+        )
+      ).rejects.toEqual({
+        code: "INVALID_RESPONSE",
+        message: "The getResource response exceeded the 512 KiB size limit.",
+        requestId: "req-big"
+      });
+    });
+
     it("propagates INVALID_API_RESPONSE errors with INVALID_RESPONSE code", async () => {
       const invalidError: ApiClientError = {
         name: "ApiClientError",

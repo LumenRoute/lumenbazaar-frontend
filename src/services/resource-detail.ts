@@ -58,7 +58,7 @@ type ResourceDetailClient = Pick<
  * Propagates API errors as typed failures:
  * - 404 errors throw ResourceDetailError with code "NOT_FOUND"
  * - 503 errors throw ResourceDetailError with code "SERVICE_UNAVAILABLE"
- * - Invalid responses throw ResourceDetailError with code "INVALID_RESPONSE"
+ * - Invalid or over-budget responses throw ResourceDetailError with code "INVALID_RESPONSE"
  * - Other errors throw ResourceDetailError with code "UNKNOWN_ERROR"
  *
  * Receipt and seller data are only populated from fixtures in demo mode.
@@ -202,7 +202,8 @@ function normalizeResourceDetailError(error: unknown, requestId?: string): Resou
       };
     }
 
-    if (error.code === "INVALID_API_RESPONSE") {
+    // An over-budget body was never parsed, so it is reported as an invalid response.
+    if (error.code === "INVALID_API_RESPONSE" || error.code === "RESPONSE_TOO_LARGE") {
       return {
         code: "INVALID_RESPONSE",
         message: error.message,

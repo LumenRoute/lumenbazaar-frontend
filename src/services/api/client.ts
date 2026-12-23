@@ -53,6 +53,12 @@ import {
   type SettlementRequest,
   type VerifyDomainResult
 } from "./schemas";
+import {
+  readBoundedJson,
+  RESPONSE_BYTE_BUDGETS,
+  ResponseTooLargeError,
+  type ApiOperation
+} from "./response-budget";
 
 type ApiClientOptions = {
   baseUrl?: string;
@@ -64,6 +70,8 @@ type ApiClientOptions = {
 
 type RequestOptions<TSchema extends z.ZodType> = {
   body?: unknown;
+  /** Names the call in size-limit diagnostics and selects its byte budget. */
+  operation: ApiOperation;
   method?: "GET" | "POST" | "PATCH" | "DELETE";
   query?: Record<string, string | number | boolean | null | undefined>;
   requiresCompatibility?: boolean;
@@ -129,23 +137,36 @@ export class LumenBazaarApiClient {
   }
 
   getHealth() {
-    return this.request("/health", { requiresCompatibility: false, schema: healthSchema });
+    return this.request("/health", {
+      operation: "getHealth",
+      requiresCompatibility: false,
+      schema: healthSchema
+    });
   }
 
   getVersion() {
-    return this.request("/version", { requiresCompatibility: false, schema: versionSchema });
+    return this.request("/version", {
+      operation: "getVersion",
+      requiresCompatibility: false,
+      schema: versionSchema
+    });
   }
 
   getReadiness() {
-    return this.request("/ready", { requiresCompatibility: false, schema: readinessSchema });
+    return this.request("/ready", {
+      operation: "getReadiness",
+      requiresCompatibility: false,
+      schema: readinessSchema
+    });
   }
 
   getNetworks() {
-    return this.request("/v1/networks", { schema: networksSchema });
+    return this.request("/v1/networks", { operation: "getNetworks", schema: networksSchema });
   }
 
   getSupported() {
     return this.request("/v1/supported", {
+      operation: "getSupported",
       requiresCompatibility: false,
       schema: supportedSchema
     });
@@ -153,6 +174,7 @@ export class LumenBazaarApiClient {
 
   listResources(query: ListResourcesQuery = {}): Promise<ResourcesPage> {
     return this.request("/v1/resources", {
+      operation: "listResources",
       query: listResourcesQuerySchema.parse(query),
       schema: resourcesPageSchema
     });
@@ -163,6 +185,7 @@ export class LumenBazaarApiClient {
     query: Omit<ListResourcesQuery, "sellerId"> = {}
   ): Promise<ResourcesPage> {
     return this.request(`/v1/sellers/${encodeURIComponent(sellerId)}/resources`, {
+      operation: "listSellerResources",
       query: listResourcesQuerySchema.omit({ sellerId: true }).parse(query),
       schema: resourcesPageSchema
     });
@@ -170,6 +193,7 @@ export class LumenBazaarApiClient {
 
   searchResources(query: SearchResourcesQuery = {}): Promise<SearchResult> {
     return this.request("/v1/discovery/search", {
+      operation: "searchResources",
       query: searchResourcesQuerySchema.parse(query),
       schema: searchResultSchema
     });
@@ -177,18 +201,21 @@ export class LumenBazaarApiClient {
 
   getResource(resourceId: string): Promise<Resource> {
     return this.request(`/v1/resources/${encodeURIComponent(resourceId)}`, {
+      operation: "getResource",
       schema: resourceSchema
     });
   }
 
   getResourceUnpublishImpact(resourceId: string): Promise<ResourceUnpublishImpact> {
     return this.request(`/v1/resources/${encodeURIComponent(resourceId)}/unpublish-impact`, {
+      operation: "getResourceUnpublishImpact",
       schema: resourceUnpublishImpactSchema
     });
   }
 
   createSeller(input: CreateSellerInput): Promise<Seller> {
     return this.request("/v1/sellers", {
+      operation: "createSeller",
       body: createSellerInputSchema.parse(input),
       method: "POST",
       schema: sellerSchema
@@ -200,6 +227,7 @@ export class LumenBazaarApiClient {
     method: VerifyDomainResult["method"] = "well-known"
   ): Promise<VerifyDomainResult> {
     return this.request(`/v1/sellers/${encodeURIComponent(sellerId)}/verify-domain`, {
+      operation: "requestDomainChallenge",
       body: { method },
       method: "POST",
       schema: verifyDomainResultSchema
@@ -212,6 +240,7 @@ export class LumenBazaarApiClient {
     method: VerifyDomainResult["method"] = "well-known"
   ): Promise<VerifyDomainResult> {
     return this.request(`/v1/sellers/${encodeURIComponent(sellerId)}/verify-domain`, {
+      operation: "submitDomainVerification",
       body: { evidence, method },
       method: "POST",
       schema: verifyDomainResultSchema
@@ -220,6 +249,7 @@ export class LumenBazaarApiClient {
 
   verifyPayment(payload: PaymentPayload): Promise<PaymentVerification> {
     return this.request("/v1/verify", {
+      operation: "verifyPayment",
       body: paymentPayloadSchema.parse(payload),
       method: "POST",
       schema: paymentVerificationSchema
@@ -228,6 +258,7 @@ export class LumenBazaarApiClient {
 
   settlePayment(payload: SettlementRequest): Promise<Settlement> {
     return this.request("/v1/settle", {
+      operation: "settlePayment",
       body: settlementRequestSchema.parse(payload),
       method: "POST",
       schema: settlementSchema
@@ -236,12 +267,14 @@ export class LumenBazaarApiClient {
 
   getReceipt(receiptId: string): Promise<Receipt> {
     return this.request(`/v1/receipts/${encodeURIComponent(receiptId)}`, {
+      operation: "getReceipt",
       schema: receiptSchema
     });
   }
 
   getCapabilities() {
     return this.request("/v1/capabilities", {
+      operation: "getCapabilities",
       requiresCompatibility: false,
       schema: capabilityDocumentSchema
     });
@@ -255,6 +288,7 @@ export class LumenBazaarApiClient {
     } = {}
   ): Promise<ConformanceRun[]> {
     return this.request("/v1/conformance/runs", {
+      operation: "listConformanceRuns",
       query,
       schema: conformanceRunsSchema
     });
@@ -280,6 +314,7 @@ export class LumenBazaarApiClient {
     const parsed = createResourceInputSchema.parse(input);
 
     return this.request("/v1/discovery/validate", {
+      operation: "validateResource",
       body: toDiscoveryMetadata(parsed),
       method: "POST",
       schema: resourceValidationResultSchema
@@ -288,6 +323,7 @@ export class LumenBazaarApiClient {
 
   createResource(input: CreateResourceInput): Promise<Resource> {
     return this.request("/v1/resources", {
+      operation: "createResource",
       body: createResourceInputSchema.parse(input),
       method: "POST",
       schema: resourceSchema
@@ -301,6 +337,7 @@ export class LumenBazaarApiClient {
    */
   checkResourceReachability(input: ReachabilityProbeInput): Promise<EndpointReachabilityResult> {
     return this.request("/v1/discovery/reachability-probe", {
+      operation: "checkResourceReachability",
       body: reachabilityProbeInputSchema.parse(input),
       method: "POST",
       schema: endpointReachabilityResultSchema
@@ -338,10 +375,14 @@ export class LumenBazaarApiClient {
     }
 
     if (!response.ok) {
-      throw await parseApiError(response);
+      throw await parseApiError(response, options.operation);
     }
 
-    const json = await readJson(response);
+    const json = await readResponseJson(
+      response,
+      options.operation,
+      RESPONSE_BYTE_BUDGETS[options.operation]
+    );
     const parsed = options.schema.safeParse(json);
 
     if (!parsed.success) {
@@ -468,7 +509,7 @@ export function assertBackendCompatibilityWithRevision({
 
   const backendRev = version.commit ?? version.version;
   const expectedRev = expectedSchemaRevision ?? supportedBackendApiVersion;
-  
+
   let revisionStatus: SchemaRevisionStatus = "compatible";
   if (!backendRev || !expectedRev) {
     revisionStatus = "unknown";
@@ -523,8 +564,8 @@ function createRequestId() {
   return `lumen-web-${Date.now()}`;
 }
 
-async function parseApiError(response: Response) {
-  const body = await readJson(response);
+async function parseApiError(response: Response, operation: ApiOperation) {
+  const body = await readResponseJson(response, operation, RESPONSE_BYTE_BUDGETS.errorBody);
   const retryAfterHeader = response.headers.get("retry-after");
   const { retryAfterMs, retryDeadline } = parseRetryAfter(retryAfterHeader, response.status);
   const parsed = apiFailureSchema.safeParse(body);
@@ -543,10 +584,25 @@ async function parseApiError(response: Response) {
   });
 }
 
-async function readJson(response: Response) {
+/**
+ * Reads a JSON body within the operation's byte budget. An over-budget body
+ * becomes RESPONSE_TOO_LARGE before any of it is parsed; the error names the
+ * operation and limit and never carries response content.
+ */
+async function readResponseJson(response: Response, operation: ApiOperation, limitBytes: number) {
   try {
-    return (await response.json()) as unknown;
-  } catch {
+    return await readBoundedJson(response, operation, limitBytes);
+  } catch (error) {
+    if (error instanceof ResponseTooLargeError) {
+      throw new ApiClientError({
+        code: "RESPONSE_TOO_LARGE",
+        details: { limitBytes: error.limitBytes, operation: error.operation },
+        message: error.message,
+        requestId: response.headers.get("x-request-id") ?? undefined,
+        status: response.status
+      });
+    }
+    // A body that cannot be read is treated like one that cannot be parsed.
     return null;
   }
 }
