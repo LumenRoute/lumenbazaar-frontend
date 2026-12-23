@@ -6,6 +6,8 @@ import { useEffect, useId, useRef, useState } from "react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardBody, CardHeader } from "@/components/ui/card";
+import { revealDirectionalControls } from "@/lib/bidi";
+import { METADATA_DISPLAY_LIMITS } from "@/lib/display-limits";
 import { loadRuntimeConfig } from "@/config/runtime";
 import { apiClient } from "@/services/api/client";
 import type { Resource } from "@/services/api/schemas";
@@ -22,10 +24,13 @@ import {
   challengeSecondsRemaining,
   challengeSupportSummary,
   ChallengeError,
+  challengeTerms,
+  ChallengeTermsChangedError,
   expectedTermsForResource,
   isChallengeExpired,
-  redactSecretMaterial,
   requestPaymentChallenge,
+  type ChallengeTermChange,
+  type ChallengeTerms,
   type ValidatedPaymentChallenge
 } from "@/services/x402/challenge";
 import {
@@ -37,6 +42,7 @@ import {
 import { explorerTransactionUrl, paymentAnnouncementManager } from "@/services/payments";
 
 import { DetailField } from "./detail-field";
+import { PaidResponseView } from "./paid-response-view";
 import { PriceRevisionWarningModal } from "./price-revision-warning-modal";
 import { compareResourcePriceSnapshot, type PriceRevision } from "../../services/resource-detail";
 
@@ -65,7 +71,13 @@ export function PaymentChallengePanel({ resource, source }: PaymentChallengePane
   const [revisionAcknowledged, setRevisionAcknowledged] = useState(false);
   const [showRevisionModal, setShowRevisionModal] = useState(false);
   const activeRequest = useRef<AbortController | null>(null);
-  const fingerprint = useRef<string | undefined>(undefined);
+  // Authorization-relevant terms last shown to the user. A refreshed challenge
+  // that changes any of them needs renewed confirmation before it is used.
+  const shownTerms = useRef<ChallengeTerms | undefined>(undefined);
+  const [termChange, setTermChange] = useState<{
+    challenge: ValidatedPaymentChallenge;
+    changes: ReadonlyArray<ChallengeTermChange>;
+  }>();
   const errorId = useId();
   const flowStateId = useId();
   // Any recorded outcome, including a finalized receipt, reopens read-only.
@@ -111,9 +123,7 @@ export function PaymentChallengePanel({ resource, source }: PaymentChallengePane
     setChallenge(undefined);
     setFlowState(undefined);
     setOutcome(undefined);
-    // Reset stale authorization fingerprint so the previous signed state cannot
-    // be accidentally reused after a refresh.
-    fingerprint.current = undefined;
+    setTermChange(undefined);
     setIsLoading(true);
     const msg = paymentAnnouncementManager.announce("Requesting payment terms...");
     if (msg) setPoliteAnnouncement(msg);
@@ -131,25 +141,21 @@ export function PaymentChallengePanel({ resource, source }: PaymentChallengePane
           url: resource.url
         },
         expected,
-        { previousFingerprint: fingerprint.current }
+        { previousTerms: shownTerms.current }
       );
-      fingerprint.current = next.fingerprint;
-      const revision = compareResourcePriceSnapshot(resource, next);
-      setPriceRevision(revision);
-      if (revision !== undefined) {
-        setRevisionAcknowledged(false);
-        setShowRevisionModal(true);
-      } else {
-        setRevisionAcknowledged(true);
-      }
-      setChallenge(next);
-      setClock(Date.now());
+      showChallenge(next);
       const msg = paymentAnnouncementManager.announce(
         "Payment challenge terms loaded successfully."
       );
       if (msg) setPoliteAnnouncement(msg);
     } catch (caught) {
       setChallenge(undefined);
+      if (caught instanceof ChallengeTermsChangedError) {
+        setTermChange({ challenge: caught.challenge, changes: caught.changes });
+        const alertMsg = paymentAnnouncementManager.announce(caught.message, "assertive");
+        if (alertMsg) setAssertiveAnnouncement(alertMsg);
+        return;
+      }
       const errMessage =
         caught instanceof ChallengeError
           ? `${caught.code}: ${caught.message}`
@@ -160,6 +166,34 @@ export function PaymentChallengePanel({ resource, source }: PaymentChallengePane
     } finally {
       setIsLoading(false);
     }
+  }
+
+  function showChallenge(next: ValidatedPaymentChallenge) {
+    shownTerms.current = challengeTerms(next);
+    const revision = compareResourcePriceSnapshot(resource, next);
+    setPriceRevision(revision);
+    if (revision !== undefined) {
+      setRevisionAcknowledged(false);
+      setShowRevisionModal(true);
+    } else {
+      setRevisionAcknowledged(true);
+    }
+    setChallenge(next);
+    setClock(Date.now());
+  }
+
+  /** Adopts changed terms only after the user explicitly confirms them. */
+  function confirmChangedTerms() {
+    if (termChange === undefined) return;
+    if (isChallengeExpired(termChange.challenge)) {
+      setTermChange(undefined);
+      setError(
+        "CHALLENGE_EXPIRED: The changed payment terms expired. Refresh terms before continuing."
+      );
+      return;
+    }
+    setTermChange(undefined);
+    showChallenge(termChange.challenge);
   }
 
   async function authorize() {
@@ -310,7 +344,8 @@ export function PaymentChallengePanel({ resource, source }: PaymentChallengePane
 
     function handleHistoryNavigation() {
       activeRequest.current?.abort();
-      fingerprint.current = undefined;
+      shownTerms.current = undefined;
+      setTermChange(undefined);
       setChallenge(undefined);
       setAuthorization(undefined);
       setError(undefined);
@@ -393,6 +428,12 @@ export function PaymentChallengePanel({ resource, source }: PaymentChallengePane
           >
             {error}
           </div>
+        ) : termChange !== undefined ? (
+          <ChangedTermsConfirmation
+            changes={termChange.changes}
+            onCancel={() => setTermChange(undefined)}
+            onConfirm={confirmChangedTerms}
+          />
         ) : challenge === undefined ? (
           <p className="text-sm leading-6 text-slate-600">
             {source === "api"
@@ -487,7 +528,13 @@ export function PaymentChallengePanel({ resource, source }: PaymentChallengePane
             ) : null}
             <dl className="grid gap-4 text-sm md:grid-cols-2 xl:grid-cols-3">
               {challengeDetailFields(challenge).map((field) => (
-                <DetailField field={field} key={field.id} />
+                <DetailField
+                  displayLimit={
+                    field.id === "resourceUrl" ? METADATA_DISPLAY_LIMITS.url : undefined
+                  }
+                  field={field}
+                  key={field.id}
+                />
               ))}
             </dl>
             <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
@@ -625,6 +672,65 @@ export function PaymentChallengePanel({ resource, source }: PaymentChallengePane
   );
 }
 
+/**
+ * Renewed confirmation for a retried challenge whose authorization-relevant
+ * terms changed. Every changed field is listed with its previous and new
+ * value; nothing can be authorized until the user accepts the new terms.
+ */
+function ChangedTermsConfirmation({
+  changes,
+  onCancel,
+  onConfirm
+}: {
+  changes: ReadonlyArray<ChallengeTermChange>;
+  onCancel: () => void;
+  onConfirm: () => void;
+}) {
+  const headingId = useId();
+
+  return (
+    <section
+      aria-labelledby={headingId}
+      className="rounded-md border border-amber-300 bg-amber-50 p-4 text-sm text-amber-950"
+      role="alert"
+    >
+      <h3 className="font-semibold" id={headingId}>
+        The payment terms changed since you last reviewed them
+      </h3>
+      <p className="mt-1">
+        The previous terms cannot be reused. Confirm the new terms to continue, or cancel to keep
+        payment blocked.
+      </p>
+      <dl className="mt-3 space-y-3">
+        {changes.map((change) => (
+          <div className="min-w-0" key={change.field}>
+            <dt className="font-medium">{change.label}</dt>
+            <dd className="mt-1 grid gap-1 sm:grid-cols-[auto_1fr] sm:gap-x-2">
+              <span className="text-amber-800">Previous</span>
+              <span className="break-all line-through decoration-amber-700">
+                {revealDirectionalControls(change.previous)}
+              </span>
+              <span className="text-amber-800">New</span>
+              <span className="break-all font-semibold">
+                {revealDirectionalControls(change.next)}
+              </span>
+            </dd>
+          </div>
+        ))}
+      </dl>
+      <div className="mt-4 flex flex-wrap gap-2">
+        <Button onClick={onConfirm} type="button">
+          <ShieldCheck aria-hidden="true" className="h-4 w-4" />
+          Confirm new terms
+        </Button>
+        <Button onClick={onCancel} type="button" variant="secondary">
+          Cancel
+        </Button>
+      </div>
+    </section>
+  );
+}
+
 function PaymentOutcome({ outcome }: { outcome: PaidFlowOutcome }) {
   const transactionHash = outcome.transactionHash;
   const network = outcome.receipt?.network ?? outcome.settlement?.network;
@@ -681,15 +787,7 @@ function PaymentOutcome({ outcome }: { outcome: PaidFlowOutcome }) {
         </a>
       ) : null}
       {outcome.paidResponse !== undefined ? (
-        <div>
-          <h3 className="text-sm font-semibold text-slate-950">Paid response</h3>
-          <pre
-            className="mt-2 max-h-80 overflow-auto rounded-md bg-slate-950 p-4 text-xs leading-5 text-white"
-            tabIndex={0}
-          >
-            {redactSecretMaterial(formatPaidResponse(outcome.paidResponse.body))}
-          </pre>
-        </div>
+        <PaidResponseView response={outcome.paidResponse} />
       ) : null}
     </div>
   );
@@ -700,10 +798,6 @@ function flowTone(state: PaidFlowState) {
   if (state === "rejected") return "danger" as const;
   if (state === "pending" || state === "indeterminate") return "warning" as const;
   return "info" as const;
-}
-
-function formatPaidResponse(value: unknown) {
-  return typeof value === "string" ? value : JSON.stringify(value, null, 2);
 }
 
 function Field({ label, value, wrap = false }: { label: string; value: string; wrap?: boolean }) {

@@ -11,6 +11,11 @@ import {
 
 import type { SignedPaymentAuthorization } from "./authorization";
 import type { ValidatedPaymentChallenge } from "./challenge";
+import {
+  PAID_RESPONSE_TEXT_LIMIT,
+  verifyPaidResponseMediaType,
+  type PaidResponseMediaCheck
+} from "./media-type";
 
 export type PaidFlowState =
   | "verifying"
@@ -33,10 +38,24 @@ export const paidFlowStateLabels: Record<PaidFlowState, string> = {
   verifying: "Verifying payment"
 };
 
+/** Largest paid response kept in memory for the download fallback. */
+export const PAID_RESPONSE_DOWNLOAD_LIMIT = 10 * 1024 * 1024;
+
 export type PaidResourceResponse = {
+  /**
+   * Parsed JSON when `media.renderer` is `json`, bounded text when it is
+   * `text`, and `null` when the response is offered as a download only.
+   */
   body: unknown;
+  /** Raw response size in bytes. */
+  byteLength: number;
+  /** Raw bytes for the download fallback; absent above the download limit. */
+  bytes?: Uint8Array;
   contentType: string;
+  media: PaidResponseMediaCheck;
   status: number;
+  /** True when inline text was cut at `PAID_RESPONSE_TEXT_LIMIT`. */
+  truncated: boolean;
 };
 
 export type PaymentAccountBinding = {
@@ -530,9 +549,20 @@ async function callPaidResource(
       redirect: "error",
       signal: controller.signal
     });
+    const received = response.headers.get("content-type");
+    const media = verifyPaidResponseMediaType({
+      accept: new Headers(challenge.request.headers.map(([name, value]) => [name, value])).get(
+        "accept"
+      ),
+      declared: challenge.challenge.resource.mimeType,
+      received
+    });
+    const bytes = new Uint8Array(await response.arrayBuffer());
     return {
-      body: await readResponseBody(response),
-      contentType: response.headers.get("content-type") ?? "application/octet-stream",
+      ...readPaidResponseBody(bytes, media),
+      byteLength: bytes.byteLength,
+      ...(bytes.byteLength <= PAID_RESPONSE_DOWNLOAD_LIMIT ? { bytes } : {}),
+      contentType: received ?? "application/octet-stream",
       status: response.status
     };
   } finally {
@@ -540,16 +570,50 @@ async function callPaidResource(
   }
 }
 
-async function readResponseBody(response: Response) {
-  const contentType = response.headers.get("content-type") ?? "";
-  if (contentType.includes("application/json")) {
+/**
+ * Decodes a paid response only with the renderer its verified media type
+ * allows. Bytes that are not valid UTF-8, and JSON that does not parse, fall
+ * back to download instead of being shown through another renderer.
+ */
+export function readPaidResponseBody(
+  bytes: Uint8Array,
+  check: PaidResponseMediaCheck
+): Pick<PaidResourceResponse, "body" | "media" | "truncated"> {
+  if (check.renderer === "download") return { body: null, media: check, truncated: false };
+
+  let text: string;
+  try {
+    text = new TextDecoder("utf-8", { fatal: true, ignoreBOM: false }).decode(bytes);
+  } catch {
+    return undecodable(check, "The paid response is not valid UTF-8 text.");
+  }
+
+  if (check.renderer === "json") {
     try {
-      return (await response.json()) as unknown;
+      return { body: JSON.parse(text) as unknown, media: check, truncated: false };
     } catch {
-      return null;
+      return undecodable(check, "The paid response is labeled as JSON but does not parse as JSON.");
     }
   }
-  return response.text();
+
+  const truncated = text.length > PAID_RESPONSE_TEXT_LIMIT;
+  return {
+    body: truncated ? text.slice(0, PAID_RESPONSE_TEXT_LIMIT) : text,
+    media: check,
+    truncated
+  };
+}
+
+function undecodable(check: PaidResponseMediaCheck, message: string) {
+  return {
+    body: null,
+    media: {
+      ...check,
+      renderer: "download" as const,
+      warnings: [...check.warnings, { code: "undecodable_body" as const, message }]
+    },
+    truncated: false
+  };
 }
 
 function validateReceiptEvidence(receipt: Receipt, recovery: RecoveryRecord): string[] {

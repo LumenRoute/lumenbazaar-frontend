@@ -6,7 +6,9 @@ import { useState } from "react";
 
 import { DirectionalControlNotice } from "@/components/ui/bidi-text";
 import { Button } from "@/components/ui/button";
+import { ExpandableText, InvisibleCharacterNotice } from "@/components/ui/expandable-text";
 import { revealDirectionalControls } from "@/lib/bidi";
+import { boundForDisplay } from "@/lib/display-limits";
 import { assertNoSecretMaterial } from "@/services/x402/challenge";
 
 export type DetailFieldDef = {
@@ -24,14 +26,26 @@ export type DetailFieldDef = {
  * is screened by `assertNoSecretMaterial`, so signed or secret-looking material
  * fails closed instead of reaching the clipboard. Long values always wrap with
  * `break-all` so contract IDs, addresses, and URLs cannot break mobile layout.
+ *
+ * With `displayLimit`, a longer value is shown shortened with an expand
+ * control, and the copy action says that it copies the complete value.
  */
 export function DetailField({
   field,
-  children
+  children,
+  displayLimit
 }: {
   field: DetailFieldDef;
   children?: ReactNode;
+  displayLimit?: number;
 }) {
+  const bounded =
+    displayLimit === undefined ? undefined : boundForDisplay(field.value, displayLimit);
+  const copyLabel =
+    bounded?.truncated === true
+      ? `full ${field.label} (${bounded.length} characters)`
+      : field.label;
+
   const [awaitingConfirmation, setAwaitingConfirmation] = useState(false);
   const [copied, setCopied] = useState(false);
   const [blocked, setBlocked] = useState(false);
@@ -66,9 +80,15 @@ export function DetailField({
     <div className="min-w-0">
       <dt className="text-slate-500">{field.label}</dt>
       <dd className="mt-1 break-all font-medium text-slate-900" dir="auto">
-        {children ?? revealDirectionalControls(field.value)}
+        {children ??
+          (displayLimit === undefined ? (
+            revealDirectionalControls(field.value)
+          ) : (
+            <ExpandableText inspect label={field.label} limit={displayLimit} value={field.value} />
+          ))}
       </dd>
       <DirectionalControlNotice label={field.label} value={field.value} />
+      <InvisibleCharacterNotice label={field.label} value={field.value} />
       <Button
         className="mt-2 h-8 w-full px-2 text-xs sm:w-auto"
         onClick={onClick}
@@ -81,10 +101,10 @@ export function DetailField({
           <Clipboard aria-hidden="true" className="h-4 w-4" />
         )}
         {copied
-          ? `Copied ${field.label}`
+          ? `Copied ${copyLabel}`
           : awaitingConfirmation
-            ? `Confirm copy ${field.label}`
-            : `Copy ${field.label}`}
+            ? `Confirm copy ${copyLabel}`
+            : `Copy ${copyLabel}`}
       </Button>
       {blocked ? (
         <p className="mt-1 text-xs text-red-700" role="alert">

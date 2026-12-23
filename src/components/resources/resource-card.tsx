@@ -4,7 +4,9 @@ import Link from "next/link";
 import { Badge } from "@/components/ui/badge";
 import { BidiText } from "@/components/ui/bidi-text";
 import { Card, CardBody, CardHeader } from "@/components/ui/card";
+import { ExpandableText } from "@/components/ui/expandable-text";
 import { cn } from "@/lib/cn";
+import { boundForDisplay, METADATA_DISPLAY_LIMITS } from "@/lib/display-limits";
 import type { Resource, Seller } from "@/services/api/schemas";
 import type { DiscoveryDensity } from "@/services/settings";
 
@@ -81,22 +83,29 @@ export function ResourceCard({
           compact && "gap-2 py-3"
         )}
       >
-        <div className="min-w-0">
-          <div className="flex flex-wrap items-center gap-2">
-            <h2 className={cn("font-semibold text-slate-950", compact ? "text-sm" : "text-base")}>
-              <BidiText>{resource.name}</BidiText>
+        <div className="min-w-0 flex-1">
+          <div className="flex min-w-0 flex-wrap items-center gap-2">
+            <h2
+              className={cn(
+                "min-w-0 font-semibold text-slate-950 [overflow-wrap:anywhere]",
+                compact ? "text-sm" : "text-base"
+              )}
+            >
+              <BoundedName name={resource.name} />
             </h2>
             <Badge tone={resource.type === "http" ? "info" : "neutral"}>{resource.type}</Badge>
             {partialResults ? <Badge tone="warning">Partial ranking</Badge> : null}
           </div>
-          <p
+          <ExpandableText
+            as="p"
             className={cn(
               "text-slate-600",
-              compact ? "mt-0.5 line-clamp-2 text-xs leading-5" : "mt-1 text-sm leading-6"
+              compact ? "mt-0.5 text-xs leading-5" : "mt-1 text-sm leading-6"
             )}
-          >
-            <BidiText>{resource.description}</BidiText>
-          </p>
+            label="description"
+            limit={METADATA_DISPLAY_LIMITS.description}
+            value={resource.description}
+          />
         </div>
         <div className="flex shrink-0 flex-wrap items-center gap-2">
           {compare ? (
@@ -133,7 +142,11 @@ export function ResourceCard({
             <div>
               <dt className="text-slate-500">Seller</dt>
               <dd className="mt-1 break-all font-medium text-slate-900">
-                <BidiText>{seller?.domain ?? resource.sellerId}</BidiText>
+                <ExpandableText
+                  label="seller"
+                  limit={METADATA_DISPLAY_LIMITS.url}
+                  value={seller?.domain ?? resource.sellerId}
+                />
               </dd>
             </div>
           ) : null}
@@ -180,7 +193,14 @@ export function ResourceCard({
             ) : null}
             {resource.ranking?.matchedTerms.length ? (
               <Badge tone="neutral">
-                <BidiText>{resource.ranking.matchedTerms.join(", ")}</BidiText>
+                <BidiText>
+                  {
+                    boundForDisplay(
+                      resource.ranking.matchedTerms.join(", "),
+                      METADATA_DISPLAY_LIMITS.schemaLabel
+                    ).display
+                  }
+                </BidiText>
               </Badge>
             ) : null}
           </div>
@@ -189,5 +209,22 @@ export function ResourceCard({
         {isVisible("evidence") ? <ResourceHealthBadges resource={resource} /> : null}
       </CardBody>
     </Card>
+  );
+}
+
+/**
+ * Card titles stay within the shared name limit so they never push the
+ * Inspect action out of view. The complete name is on the detail page, where
+ * it can be expanded.
+ */
+function BoundedName({ name }: { name: string }) {
+  const bounded = boundForDisplay(name, METADATA_DISPLAY_LIMITS.name);
+  if (!bounded.truncated) return <BidiText>{name}</BidiText>;
+  return (
+    <>
+      <BidiText>{bounded.display}</BidiText>
+      <span aria-hidden="true">…</span>
+      <span className="sr-only"> (name shortened, {bounded.length} characters in full)</span>
+    </>
   );
 }

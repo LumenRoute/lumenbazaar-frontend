@@ -138,6 +138,83 @@ describe("LumenBazaarApiClient", () => {
     });
   });
 
+  it("rejects an oversized Content-Length before parsing the body", async () => {
+    let bodyRead = false;
+    const body = new ReadableStream<Uint8Array>(
+      {
+        pull(controller) {
+          bodyRead = true;
+          controller.enqueue(new TextEncoder().encode('{"secret":"synthetic"}'));
+          controller.close();
+        }
+      },
+      // Pull only when read, so the test sees whether the client asked for the body.
+      { highWaterMark: 0 }
+    );
+    const client = new LumenBazaarApiClient({
+      baseUrl: "https://api.example.test",
+      fetchImpl: (async () =>
+        new Response(body, {
+          headers: { "content-length": String(10 * 1024 * 1024), "x-request-id": "req-big" }
+        })) as typeof fetch,
+      validateCompatibility: false
+    });
+
+    const error = await client.getResource("res_1").catch((e: unknown) => e);
+
+    expect(error).toMatchObject({
+      code: "RESPONSE_TOO_LARGE",
+      details: { limitBytes: 512 * 1024, operation: "getResource" },
+      message: "The getResource response exceeded the 512 KiB size limit.",
+      requestId: "req-big",
+      status: 200
+    });
+    expect(bodyRead).toBe(false);
+  });
+
+  it("stops a streamed body that passes the operation budget", async () => {
+    const chunk = new TextEncoder().encode(`"${"x".repeat(8 * 1024)}",`);
+    let pulled = 0;
+    const body = new ReadableStream<Uint8Array>({
+      pull(controller) {
+        pulled += 1;
+        if (pulled === 1) controller.enqueue(new TextEncoder().encode("["));
+        controller.enqueue(chunk);
+      }
+    });
+    const client = new LumenBazaarApiClient({
+      baseUrl: "https://api.example.test",
+      fetchImpl: (async () => new Response(body)) as typeof fetch,
+      validateCompatibility: false
+    });
+
+    const error = await client.getHealth().catch((e: unknown) => e);
+
+    expect(error).toMatchObject({
+      code: "RESPONSE_TOO_LARGE",
+      details: { limitBytes: 16 * 1024, operation: "getHealth" }
+    });
+    expect(String((error as Error).message)).not.toContain("xxxx");
+    expect(pulled).toBeLessThanOrEqual(3);
+  });
+
+  it("bounds error bodies too", async () => {
+    const client = new LumenBazaarApiClient({
+      baseUrl: "https://api.example.test",
+      fetchImpl: (async () =>
+        new Response(JSON.stringify({ padding: "p".repeat(128 * 1024) }), {
+          status: 500
+        })) as typeof fetch,
+      validateCompatibility: false
+    });
+
+    await expect(client.getHealth()).rejects.toMatchObject({
+      code: "RESPONSE_TOO_LARGE",
+      details: { limitBytes: 64 * 1024, operation: "getHealth" },
+      status: 500
+    });
+  });
+
   it("rejects response schema drift with a stable client error", async () => {
     const client = new LumenBazaarApiClient({
       baseUrl: "https://api.example.test",
@@ -368,22 +445,34 @@ describe("LumenBazaarApiClient", () => {
     const fetchImpl = vi
       .fn()
       .mockResolvedValueOnce(
-        new Response(JSON.stringify({ error: { code: "RATE_LIMITED", message: "Too many requests." }, ok: false }), {
-          status: 429,
-          headers: { "Retry-After": "10" }
-        })
+        new Response(
+          JSON.stringify({
+            error: { code: "RATE_LIMITED", message: "Too many requests." },
+            ok: false
+          }),
+          {
+            status: 429,
+            headers: { "Retry-After": "10" }
+          }
+        )
       )
       .mockResolvedValueOnce(
-        new Response(JSON.stringify({ error: { code: "INTERNAL_ERROR", message: "Maintenance." }, ok: false }), {
-          status: 503,
-          headers: { "Retry-After": "Wed, 21 Oct 2026 07:28:00 GMT" }
-        })
+        new Response(
+          JSON.stringify({ error: { code: "INTERNAL_ERROR", message: "Maintenance." }, ok: false }),
+          {
+            status: 503,
+            headers: { "Retry-After": "Wed, 21 Oct 2026 07:28:00 GMT" }
+          }
+        )
       )
       .mockResolvedValueOnce(
-        new Response(JSON.stringify({ error: { code: "RATE_LIMITED", message: "Malformed." }, ok: false }), {
-          status: 429,
-          headers: { "Retry-After": "not-a-valid-date-or-number" }
-        })
+        new Response(
+          JSON.stringify({ error: { code: "RATE_LIMITED", message: "Malformed." }, ok: false }),
+          {
+            status: 429,
+            headers: { "Retry-After": "not-a-valid-date-or-number" }
+          }
+        )
       );
 
     const client = new LumenBazaarApiClient({
