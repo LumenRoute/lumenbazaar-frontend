@@ -64,5 +64,16 @@ malformed, expired, or from another environment or network is removed instead of
   validation failures, URL round-tripping with cursors, and saved-view storage.
 - `src/services/transaction-detail.test.ts` covers found, missing, unauthorized, and URL helper
   behavior.
-- `src/components/transactions/transaction-view-restoration.test.tsx` and
-  `tests/e2e/transaction-view-restoration.spec.ts` cover returning to the list.
+
+## Retry evidence comparison
+
+The transaction table offers **Compare same-session retry** only when both attempts have receipts
+with the same non-empty correlation ID, each receipt points to its displayed attempt, and both
+records agree on the supported network. Missing or inconsistent session evidence disables the
+comparison. The comparison is read-only: it shows challenge terms and available receipt/settlement
+evidence side by side, labels missing values explicitly, and does not infer validity from changes.
+
+`src/services/payments.retry-comparison.test.ts` and
+`src/components/transactions/retry-comparison.test.tsx` cover session validation, partial evidence,
+and failed/finalized attempts. `tests/e2e/retry-comparison.spec.ts` exercises the flow under both the
+desktop and mobile Playwright projects.
