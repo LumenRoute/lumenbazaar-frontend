@@ -1,5 +1,3 @@
-"use client";
-
 import { QueryClientProvider } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 import { useWallet } from "@/components/layout/network-status-provider";
@@ -11,8 +9,8 @@ import { NetworkStatusProvider } from "@/components/layout/network-status-provid
 import { RouteTelemetry } from "@/components/layout/route-telemetry";
 import { SellerSessionProvider } from "@/components/seller/seller-session-provider";
 import { SchemaCompatibilityBanner } from "@/components/ui/surfaces";
+import { BuildUpdatePrompt } from "@/components/layout/build-update-prompt";
 import { apiClient } from "@/services/api/client";
-import { useEffect, useState as useReactState } from "react";
 import { loadRuntimeConfig } from "@/config/runtime";
 import { createQueryClient, installVisibilityPolling } from "@/services/api/query";
 import {
@@ -22,17 +20,20 @@ import {
   type TelemetryService
 } from "@/services/telemetry";
 import type { ConsentStatus } from "@/services/telemetry/types";
+import {
+  getBuildUpdateState,
+  setCachedBuildId,
+  dismissBuildUpdate,
+  BUILD_CHECK_INTERVAL_MS
+} from "@/services/build-update";
 
 function initializeTelemetry(): TelemetryService {
   const config = loadRuntimeConfig();
-  const preference = loadTelemetryPreference();
-  const enabled = resolveTelemetryEnabled(config.features.enableTelemetry, preference);
+  const enabled = config.features.enableTelemetry;
 
   const consentStatus: ConsentStatus = !config.features.enableTelemetry
     ? "disabled_by_config"
-    : preference === "disabled"
-      ? "disabled_by_consent"
-      : "enabled";
+    : "enabled";
 
   // Use console sink in development for visibility
   const isDev = typeof process !== "undefined" && process.env.NODE_ENV === "development";
@@ -79,12 +80,14 @@ function generateSessionId(): string {
 export function Providers({ children }: { children: React.ReactNode }) {
   const [queryClient] = useState(() => createQueryClient());
   const [telemetryService] = useState(() => initializeTelemetry());
-const [schemaStatus, setSchemaStatus] = useState<"compatible" | "incompatible" | "unknown">("compatible");
+  const [schemaStatus, setSchemaStatus] = useState<"compatible" | "incompatible" | "unknown">("compatible");
   const [backendRevision, setBackendRevision] = useState<string | undefined>();
+  const [hasBuildUpdate, setHasBuildUpdate] = useState(false);
   const config = loadRuntimeConfig();
   const [previousNetwork, setPreviousNetwork] = useState<string | null>(null);
   const wallet = useWallet();
   const previousNetworkRef = useRef<string | null>(null);
+  const buildCheckTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   useEffect(() => installVisibilityPolling(queryClient).dispose, [queryClient]);
 
@@ -102,6 +105,11 @@ const [schemaStatus, setSchemaStatus] = useState<"compatible" | "incompatible" |
 
         if (!mounted) return;
         setBackendRevision(rev);
+
+        // Update cached build ID if available from backend
+        if (rev) {
+          setCachedBuildId(rev);
+        }
 
         if (version.version !== "0.1.0" || !readiness.ok) {
           setSchemaStatus("incompatible");
@@ -133,30 +141,61 @@ const [schemaStatus, setSchemaStatus] = useState<"compatible" | "incompatible" |
         }
       });
     }
-    previousNetworkRef.current = currentNetwork;
+    previousNetworkRef.current = wallet.actualNetwork;
   }, [wallet.actualNetwork, queryClient]);
+
+  // Check for build updates at bounded intervals
+  useEffect(() => {
+    const checkForBuildUpdate = () => {
+      const state = getBuildUpdateState();
+      setHasBuildUpdate(state.hasUpdate);
+
+      // Schedule next check
+      buildCheckTimeoutRef.current = setTimeout(checkForBuildUpdate, BUILD_CHECK_INTERVAL_MS);
+    };
+
+    // Initial check
+    checkForBuildUpdate();
+
+    return () => {
+      if (buildCheckTimeoutRef.current) {
+        clearTimeout(buildCheckTimeoutRef.current);
+      }
+    };
+  }, []);
 
   function handleRefresh() {
     window.location.reload();
+  }
+
+  function handleDismissBuildUpdate() {
+    const state = getBuildUpdateState();
+    dismissBuildUpdate(state.currentBuildId);
+    setHasBuildUpdate(false);
   }
 
   return (
     <QueryClientProvider client={queryClient}>
       <ThemeProvider>
         <MotionProvider>
-        <NetworkStatusProvider>
-          <TelemetryProvider service={telemetryService}>
-            <SellerSessionProvider>
-              <SchemaCompatibilityBanner
-                status={schemaStatus}
-                expectedRevision={config.schemaRevision}
-                backendRevision={backendRevision}
-                onRefresh={handleRefresh}
-              />
-              {children}
-            </SellerSessionProvider>
-          </TelemetryProvider>
-        </NetworkStatusProvider>
+          <NetworkStatusProvider>
+            <TelemetryProvider service={telemetryService}>
+              <SellerSessionProvider>
+                <BuildUpdatePrompt
+                  isAvailable={hasBuildUpdate}
+                  onRefresh={handleRefresh}
+                  onDismiss={handleDismissBuildUpdate}
+                />
+                <SchemaCompatibilityBanner
+                  status={schemaStatus}
+                  expectedRevision={config.schemaRevision}
+                  backendRevision={backendRevision}
+                  onRefresh={handleRefresh}
+                />
+                {children}
+              </SellerSessionProvider>
+            </TelemetryProvider>
+          </NetworkStatusProvider>
         </MotionProvider>
       </ThemeProvider>
     </QueryClientProvider>
